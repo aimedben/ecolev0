@@ -48,7 +48,18 @@ data class AppSettings(
     val tvWelcomeSubtitle: String = "à notre cantine scolaire",
     val tvFooterMessage: String = "Ensemble pour une école meilleure",
     val tvShowClass: Boolean = true,
-    val tvShowRemainingCount: Boolean = true
+    val tvShowRemainingCount: Boolean = true,
+    // Espace Absences & Notifications SMS
+    val schoolYearLabel: String = "2026-2027",
+    val lateToleranceMinutes: Int = 5,
+    val smsMode: String = "MANUAL", // AUTO_DELAY, MANUAL, GROUPED_EOD
+    val smsAutoDelayMinutes: Int = 20, // 15, 20, 30 or custom
+    val smsGroupedHour: Int = 16,
+    val smsGroupedMinute: Int = 30,
+    val smsGroupedPerSession: Boolean = false,
+    val smsConfirmBeforeSend: Boolean = true,
+    val smsIncludeLateNotifications: Boolean = false,
+    val activeAbsenceUserId: Int = 1
 )
 
 class SettingsStore(private val context: Context) {
@@ -87,6 +98,16 @@ class SettingsStore(private val context: Context) {
         val TV_SHOW_CLASS = booleanPreferencesKey("tv_show_class")
         val TV_SHOW_REMAINING = booleanPreferencesKey("tv_show_remaining")
         val ADMIN_PIN_HASH = stringPreferencesKey("admin_pin_hash")
+        val SCHOOL_YEAR_LABEL = stringPreferencesKey("school_year_label")
+        val LATE_TOLERANCE_MINUTES = intPreferencesKey("late_tolerance_minutes")
+        val SMS_MODE = stringPreferencesKey("sms_mode")
+        val SMS_AUTO_DELAY_MINUTES = intPreferencesKey("sms_auto_delay_minutes")
+        val SMS_GROUPED_HOUR = intPreferencesKey("sms_grouped_hour")
+        val SMS_GROUPED_MINUTE = intPreferencesKey("sms_grouped_minute")
+        val SMS_GROUPED_PER_SESSION = booleanPreferencesKey("sms_grouped_per_session")
+        val SMS_CONFIRM_BEFORE_SEND = booleanPreferencesKey("sms_confirm_before_send")
+        val SMS_INCLUDE_LATE = booleanPreferencesKey("sms_include_late")
+        val ACTIVE_ABSENCE_USER_ID = intPreferencesKey("active_absence_user_id")
     }
 
     /**
@@ -122,7 +143,17 @@ class SettingsStore(private val context: Context) {
             tvWelcomeSubtitle = prefs.getString("tv_welcome_subtitle", "à notre cantine scolaire") ?: "à notre cantine scolaire",
             tvFooterMessage = prefs.getString("tv_footer_message", "Ensemble pour une école meilleure") ?: "Ensemble pour une école meilleure",
             tvShowClass = prefs.getBoolean("tv_show_class", true),
-            tvShowRemainingCount = prefs.getBoolean("tv_show_remaining", true)
+            tvShowRemainingCount = prefs.getBoolean("tv_show_remaining", true),
+            schoolYearLabel = prefs.getString("school_year_label", "2026-2027") ?: "2026-2027",
+            lateToleranceMinutes = prefs.getInt("late_tolerance_minutes", 5),
+            smsMode = prefs.getString("sms_mode", "MANUAL") ?: "MANUAL",
+            smsAutoDelayMinutes = prefs.getInt("sms_auto_delay_minutes", 20),
+            smsGroupedHour = prefs.getInt("sms_grouped_hour", 16),
+            smsGroupedMinute = prefs.getInt("sms_grouped_minute", 30),
+            smsGroupedPerSession = prefs.getBoolean("sms_grouped_per_session", false),
+            smsConfirmBeforeSend = prefs.getBoolean("sms_confirm_before_send", true),
+            smsIncludeLateNotifications = prefs.getBoolean("sms_include_late", false),
+            activeAbsenceUserId = prefs.getInt("active_absence_user_id", 1)
         )
     }
 
@@ -155,7 +186,17 @@ class SettingsStore(private val context: Context) {
             tvWelcomeSubtitle = prefs[Keys.TV_WELCOME_SUBTITLE] ?: "à notre cantine scolaire",
             tvFooterMessage = prefs[Keys.TV_FOOTER_MESSAGE] ?: "Ensemble pour une école meilleure",
             tvShowClass = prefs[Keys.TV_SHOW_CLASS] ?: true,
-            tvShowRemainingCount = prefs[Keys.TV_SHOW_REMAINING] ?: true
+            tvShowRemainingCount = prefs[Keys.TV_SHOW_REMAINING] ?: true,
+            schoolYearLabel = prefs[Keys.SCHOOL_YEAR_LABEL] ?: "2026-2027",
+            lateToleranceMinutes = prefs[Keys.LATE_TOLERANCE_MINUTES] ?: 5,
+            smsMode = prefs[Keys.SMS_MODE] ?: "MANUAL",
+            smsAutoDelayMinutes = prefs[Keys.SMS_AUTO_DELAY_MINUTES] ?: 20,
+            smsGroupedHour = prefs[Keys.SMS_GROUPED_HOUR] ?: 16,
+            smsGroupedMinute = prefs[Keys.SMS_GROUPED_MINUTE] ?: 30,
+            smsGroupedPerSession = prefs[Keys.SMS_GROUPED_PER_SESSION] ?: false,
+            smsConfirmBeforeSend = prefs[Keys.SMS_CONFIRM_BEFORE_SEND] ?: true,
+            smsIncludeLateNotifications = prefs[Keys.SMS_INCLUDE_LATE] ?: false,
+            activeAbsenceUserId = prefs[Keys.ACTIVE_ABSENCE_USER_ID] ?: 1
         )
         mirrorToFastPrefs(resolved)
         resolved
@@ -208,6 +249,16 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.TV_FOOTER_MESSAGE] = settings.tvFooterMessage
             prefs[Keys.TV_SHOW_CLASS] = settings.tvShowClass
             prefs[Keys.TV_SHOW_REMAINING] = settings.tvShowRemainingCount
+            prefs[Keys.SCHOOL_YEAR_LABEL] = settings.schoolYearLabel
+            prefs[Keys.LATE_TOLERANCE_MINUTES] = settings.lateToleranceMinutes
+            prefs[Keys.SMS_MODE] = settings.smsMode
+            prefs[Keys.SMS_AUTO_DELAY_MINUTES] = settings.smsAutoDelayMinutes
+            prefs[Keys.SMS_GROUPED_HOUR] = settings.smsGroupedHour
+            prefs[Keys.SMS_GROUPED_MINUTE] = settings.smsGroupedMinute
+            prefs[Keys.SMS_GROUPED_PER_SESSION] = settings.smsGroupedPerSession
+            prefs[Keys.SMS_CONFIRM_BEFORE_SEND] = settings.smsConfirmBeforeSend
+            prefs[Keys.SMS_INCLUDE_LATE] = settings.smsIncludeLateNotifications
+            prefs[Keys.ACTIVE_ABSENCE_USER_ID] = settings.activeAbsenceUserId
         }
     }
 
@@ -241,6 +292,16 @@ class SettingsStore(private val context: Context) {
             .putString("tv_footer_message", settings.tvFooterMessage)
             .putBoolean("tv_show_class", settings.tvShowClass)
             .putBoolean("tv_show_remaining", settings.tvShowRemainingCount)
+            .putString("school_year_label", settings.schoolYearLabel)
+            .putInt("late_tolerance_minutes", settings.lateToleranceMinutes)
+            .putString("sms_mode", settings.smsMode)
+            .putInt("sms_auto_delay_minutes", settings.smsAutoDelayMinutes)
+            .putInt("sms_grouped_hour", settings.smsGroupedHour)
+            .putInt("sms_grouped_minute", settings.smsGroupedMinute)
+            .putBoolean("sms_grouped_per_session", settings.smsGroupedPerSession)
+            .putBoolean("sms_confirm_before_send", settings.smsConfirmBeforeSend)
+            .putBoolean("sms_include_late", settings.smsIncludeLateNotifications)
+            .putInt("active_absence_user_id", settings.activeAbsenceUserId)
             .apply()
     }
 

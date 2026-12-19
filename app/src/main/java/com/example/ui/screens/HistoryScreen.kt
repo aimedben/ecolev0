@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -61,6 +62,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.History
+import com.example.ui.components.CanteenHeaderActionButton
+import com.example.ui.components.CanteenSoftColors
+import com.example.ui.components.CanteenWaveHeader
 import com.example.ui.components.LightScreenBackdrop
 import com.example.ui.components.StudentAvatar
 import com.example.ui.i18n.LocalHorizonStrings
@@ -91,6 +97,7 @@ fun HistoryScreen(
     onDateChanged: (String) -> Unit,
     onExportCsv: (String) -> Unit,
     onToggleAttendance: (HistoryRow, Boolean) -> Unit,
+    onOpenMenu: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalHorizonStrings.current
@@ -131,65 +138,86 @@ fun HistoryScreen(
         LightScreenBackdrop()
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
-                .padding(horizontal = hPad, vertical = vPad),
-            verticalArrangement = Arrangement.spacedBy(if (isPhone) 10.dp else 14.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
             if (isPhone) {
-                // MOBILE HEADER: Title stacked cleanly above Date + CSV buttons
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = strings.historyTitle,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 3.dp,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .testTag("history_date_picker_button")
-                                .clickable { showDatePicker = true }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = displayDate,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Icon(
-                                    imageVector = Icons.Outlined.CalendarToday,
-                                    contentDescription = strings.pickDateDesc,
-                                    tint = PrimaryViolet,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
+                CanteenWaveHeader(
+                    title = strings.historyTitle,
+                    subtitle = displayDate,
+                    icon = Icons.Rounded.History,
+                    applyStatusBarPadding = true,
+                    onIconClick = onOpenMenu,
+                    iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.historyTitle,
+                    trailingActions = {
+                        CanteenHeaderActionButton(
+                            icon = Icons.Outlined.FileDownload,
+                            contentDescription = strings.csvButton,
+                            onClick = { onExportCsv(summary.dateKey) }
+                        )
+                        CanteenHeaderActionButton(
+                            icon = Icons.Rounded.CalendarMonth,
+                            contentDescription = strings.pickDateDesc,
+                            onClick = { showDatePicker = true },
+                            testTag = "history_date_picker_button"
+                        )
+                    }
+                )
+            }
 
-                        OutlinedButton(
-                            onClick = { onExportCsv(summary.dateKey) },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.heightIn(min = 48.dp)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
+                    .padding(horizontal = hPad)
+                    .padding(top = if (isPhone) 4.dp else vPad, bottom = if (isPhone) 0.dp else vPad),
+                verticalArrangement = Arrangement.spacedBy(if (isPhone) 12.dp else 14.dp)
+            ) {
+            if (isPhone) {
+                // Compact pill date quick-selector bar matching Soft UI style
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = CanteenSoftColors.CardWhite,
+                    shadowElevation = 5.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .clickable { showDatePicker = true }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.csvButton, fontWeight = FontWeight.Bold)
+                            Icon(
+                                imageVector = Icons.Outlined.CalendarToday,
+                                contentDescription = strings.pickDateDesc,
+                                tint = CanteenSoftColors.OrangePrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = displayDate,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = CanteenSoftColors.TextPrimary
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(CanteenSoftColors.PeachSoft)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = strings.pickDateDesc,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = CanteenSoftColors.OrangePrimary
+                            )
                         }
                     }
                 }
@@ -346,22 +374,41 @@ fun HistoryScreen(
             // Filters + Search
             if (isPhone) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text(strings.searchHistoryPlaceholder) },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = strings.closeDesc)
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(18.dp),
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = CanteenSoftColors.CardWhite,
+                        shadowElevation = 4.dp,
                         modifier = Modifier.fillMaxWidth()
-                    )
+                    ) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text(strings.searchHistoryPlaceholder) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.Search,
+                                    contentDescription = null,
+                                    tint = CanteenSoftColors.OrangePrimary
+                                )
+                            },
+                            trailingIcon = {
+                                if (searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { searchQuery = "" }) {
+                                        Icon(Icons.Rounded.Close, contentDescription = strings.closeDesc)
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(50),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.55f),
+                                unfocusedBorderColor = CanteenSoftColors.PeachSoft,
+                                focusedContainerColor = CanteenSoftColors.CardWhite,
+                                unfocusedContainerColor = CanteenSoftColors.CardWhite
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
 
                     Row(
                         modifier = Modifier
@@ -379,6 +426,7 @@ fun HistoryScreen(
                             FilterChip(
                                 selected = isSelected,
                                 onClick = { statusFilter = key },
+                                shape = RoundedCornerShape(50),
                                 leadingIcon = if (isSelected) {
                                     {
                                         Icon(
@@ -395,19 +443,19 @@ fun HistoryScreen(
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = PrimaryViolet,
+                                    selectedContainerColor = CanteenSoftColors.OrangePrimary,
                                     selectedLabelColor = Color.White,
                                     selectedLeadingIconColor = Color.White,
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    labelColor = MaterialTheme.colorScheme.onSurface
+                                    containerColor = CanteenSoftColors.CardWhite,
+                                    labelColor = CanteenSoftColors.TextPrimary
                                 ),
                                 border = FilterChipDefaults.filterChipBorder(
                                     enabled = true,
                                     selected = isSelected,
-                                    borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                                    selectedBorderColor = PrimaryViolet,
+                                    borderColor = CanteenSoftColors.PeachSoft,
+                                    selectedBorderColor = CanteenSoftColors.OrangePrimary,
                                     borderWidth = 1.dp,
-                                    selectedBorderWidth = 1.5.dp
+                                    selectedBorderWidth = 1.dp
                                 )
                             )
                         }
@@ -429,6 +477,7 @@ fun HistoryScreen(
                         FilterChip(
                             selected = isSelected,
                             onClick = { statusFilter = key },
+                            shape = RoundedCornerShape(50),
                             leadingIcon = if (isSelected) {
                                 {
                                     Icon(
@@ -445,19 +494,19 @@ fun HistoryScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PrimaryViolet,
+                                selectedContainerColor = CanteenSoftColors.OrangePrimary,
                                 selectedLabelColor = Color.White,
                                 selectedLeadingIconColor = Color.White,
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                labelColor = MaterialTheme.colorScheme.onSurface
+                                containerColor = CanteenSoftColors.CardWhite,
+                                labelColor = CanteenSoftColors.TextPrimary
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = isSelected,
-                                borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                                selectedBorderColor = PrimaryViolet,
+                                borderColor = CanteenSoftColors.PeachSoft,
+                                selectedBorderColor = CanteenSoftColors.OrangePrimary,
                                 borderWidth = 1.dp,
-                                selectedBorderWidth = 1.5.dp
+                                selectedBorderWidth = 1.dp
                             )
                         )
                     }
@@ -466,9 +515,21 @@ fun HistoryScreen(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text(strings.searchShortPlaceholder) },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Outlined.Search,
+                                contentDescription = null,
+                                tint = CanteenSoftColors.OrangePrimary
+                            )
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(50),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.55f),
+                            unfocusedBorderColor = CanteenSoftColors.PeachSoft,
+                            focusedContainerColor = CanteenSoftColors.CardWhite,
+                            unfocusedContainerColor = CanteenSoftColors.CardWhite
+                        ),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -501,7 +562,7 @@ fun HistoryScreen(
                             .weight(1f)
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 4.dp)
+                        contentPadding = PaddingValues(bottom = if (isPhone) 104.dp else 16.dp)
                     ) {
                         items(filteredRows, key = { it.student.id }) { row ->
                             MobileHistoryCard(
@@ -625,6 +686,7 @@ fun HistoryScreen(
                 }
             }
         }
+    }
     }
 
     if (showDatePicker) {

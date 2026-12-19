@@ -200,6 +200,18 @@ object PdfRosterParser {
             headers,
             listOf("نظامالتمدرس", "نظامتمدرس", "التمدرس", "regimescolaire", "regime", "pension")
         )
+        val parentPhoneIdx = findHeaderIndex(
+            headers,
+            listOf(
+                "telephoneparent", "telparent", "parentphone", "numeroparent", "numparent",
+                "telephonetuteur", "teltuteur", "telephone", "phone", "tel", "mobile",
+                "هاتفالولي", "رقمالولي", "هاتف", "رقمالهاتف", "جوالالولي", "وليالامر"
+            )
+        )
+        val parentNameIdx = findHeaderIndex(
+            headers,
+            listOf("nomparent", "parentname", "tuteur", "guardian", "اسمالولي", "الولي")
+        )
 
         if (refIdx < 0 && fullIdx < 0 && firstIdx < 0 && lastIdx < 0) return null
 
@@ -271,6 +283,16 @@ object PdfRosterParser {
                 )
             }
 
+            val rawParentPhone = unwrapCsvTextFormula(
+                if (parentPhoneIdx >= 0) cols.getOrNull(parentPhoneIdx)?.trim().orEmpty() else ""
+            )
+            val normalizedParentPhone = if (rawParentPhone.isNotBlank()) {
+                StudentEntity.normalizePhoneNumber(rawParentPhone)
+            } else {
+                ""
+            }
+            val rawParentName = if (parentNameIdx >= 0) cols.getOrNull(parentNameIdx)?.trim().orEmpty() else ""
+
             students.add(
                 StudentEntity(
                     id = students.size + 1,
@@ -283,7 +305,9 @@ object PdfRosterParser {
                     isActive = true,
                     avatarColorHex = avatarPalette[students.size % avatarPalette.size],
                     badgeCode = badge,
-                    biometricConsent = true
+                    biometricConsent = true,
+                    parentPhone = normalizedParentPhone,
+                    parentName = rawParentName
                 )
             )
         }

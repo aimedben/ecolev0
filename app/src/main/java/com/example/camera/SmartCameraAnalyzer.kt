@@ -3,6 +3,7 @@ package com.example.camera
 import android.graphics.RectF
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import com.example.data.local.ProfilePhotoStorage
 import com.example.face.AmbientBehaviorAnalyzer
 import com.example.face.AmbientFrameSample
 import com.example.face.AmbientMoodCue
@@ -27,7 +28,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 data class CapturedLiveFaceResult(
     val descriptor: FloatArray,
-    val matchedPoseStep: EnrollmentPoseStep?
+    val matchedPoseStep: EnrollmentPoseStep?,
+    val profilePhotoJpeg: ByteArray? = null
 )
 
 /**
@@ -47,6 +49,7 @@ class SmartCameraAnalyzer(
     private val isAmbientVoiceEnabled: () -> Boolean = { false },
     private val isFrontalEnrollmentMode: () -> Boolean = { false },
     private val getEnrollmentSampleProgress: () -> Pair<Int, Int> = { 0 to 0 },
+    private val captureProfilePhoto: Boolean = false,
     requiredStableFrames: Int = 1,
     captureCooldownMs: Long = 380L,
     maxCenterDelta: Float = 0.070f,
@@ -309,20 +312,23 @@ class SmartCameraAnalyzer(
                         }
 
                         if (stability.shouldTriggerCapture && faces.size == 1) {
-                            val liveDescriptor = extractDescriptorFromProxy(
+                            val captured = extractDescriptorFromProxy(
                                 imageProxy = imageProxy,
                                 rotation = rotation,
-                                face = faces.first()
+                                face = faces.first(),
+                                includePortrait = captureProfilePhoto && isFrontalEnrollmentMode(),
+                                mirrorPortrait = isMirrorFront()
                             )
-                            if (liveDescriptor != null) {
+                            if (captured != null) {
                                 val stabMs = stabilityTracker.consumeStabilizationDurationMs(checkNow)
                                 if (stabMs > 0L) {
                                     metricsTracker.recordDuration(LatencyStage.STABILIZATION, stabMs)
                                 }
                                 onFaceReadyForCapture(
                                     CapturedLiveFaceResult(
-                                        descriptor = liveDescriptor,
-                                        matchedPoseStep = evaluation.matchedPoseStep ?: activeTargetStep
+                                        descriptor = captured.first,
+                                        matchedPoseStep = evaluation.matchedPoseStep ?: activeTargetStep,
+                                        profilePhotoJpeg = captured.second
                                     )
                                 )
                             } else {
@@ -377,8 +383,10 @@ class SmartCameraAnalyzer(
     private fun extractDescriptorFromProxy(
         imageProxy: ImageProxy,
         rotation: Int,
-        face: Face
-    ): FloatArray? {
+        face: Face,
+        includePortrait: Boolean,
+        mirrorPortrait: Boolean
+    ): Pair<FloatArray, ByteArray?>? {
         return runCatching {
             val rawBitmap = imageProxy.toBitmap()
             val uprightBitmap = if (rotation != 0) {
@@ -389,9 +397,19 @@ class SmartCameraAnalyzer(
                 rawBitmap
             }
             try {
-                metricsTracker.measure(LatencyStage.EMBEDDING_EXTRACTION) {
+                val descriptor = metricsTracker.measure(LatencyStage.EMBEDDING_EXTRACTION) {
                     engine.extractFaceDescriptor(uprightBitmap, face)
                 }
+                val portraitJpeg = if (includePortrait) {
+                    ProfilePhotoStorage.encodeSquarePortraitJpeg(
+                        uprightBitmap = uprightBitmap,
+                        faceBoundingBox = face.boundingBox,
+                        mirrorHorizontally = mirrorPortrait
+                    )
+                } else {
+                    null
+                }
+                descriptor to portraitJpeg
             } finally {
                 if (!uprightBitmap.isRecycled) uprightBitmap.recycle()
             }

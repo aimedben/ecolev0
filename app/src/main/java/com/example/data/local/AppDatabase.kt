@@ -6,12 +6,25 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.data.local.dao.AbsenceDao
 import com.example.data.local.dao.SchoolDao
 import com.example.data.local.entity.AttendanceEntity
 import com.example.data.local.entity.CustomMealItemEntity
 import com.example.data.local.entity.MealPlanEntity
 import com.example.data.local.entity.SchoolClassEntity
 import com.example.data.local.entity.StudentEntity
+import com.example.data.local.entity.absence.AbsenceJustificationEntity
+import com.example.data.local.entity.absence.AbsenceRecordEntity
+import com.example.data.local.entity.absence.AppUserEntity
+import com.example.data.local.entity.absence.AttendanceCallEntity
+import com.example.data.local.entity.absence.AuditLogEntity
+import com.example.data.local.entity.absence.LateRecordEntity
+import com.example.data.local.entity.absence.LevelEntity
+import com.example.data.local.entity.absence.NotificationTemplateEntity
+import com.example.data.local.entity.absence.ParentContactEntity
+import com.example.data.local.entity.absence.SchoolYearEntity
+import com.example.data.local.entity.absence.SessionEntity
+import com.example.data.local.entity.absence.SmsNotificationEntity
 import java.io.File
 
 @Database(
@@ -20,13 +33,26 @@ import java.io.File
         StudentEntity::class,
         AttendanceEntity::class,
         MealPlanEntity::class,
-        CustomMealItemEntity::class
+        CustomMealItemEntity::class,
+        SchoolYearEntity::class,
+        LevelEntity::class,
+        SessionEntity::class,
+        AttendanceCallEntity::class,
+        AbsenceRecordEntity::class,
+        AbsenceJustificationEntity::class,
+        LateRecordEntity::class,
+        NotificationTemplateEntity::class,
+        SmsNotificationEntity::class,
+        AppUserEntity::class,
+        AuditLogEntity::class,
+        ParentContactEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun schoolDao(): SchoolDao
+    abstract fun absenceDao(): AbsenceDao
 
     companion object {
         @Volatile
@@ -215,6 +241,245 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Non-destructive extension of shared students table
+                db.execSQL("ALTER TABLE students ADD COLUMN parentPhone TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE students ADD COLUMN parentName TEXT NOT NULL DEFAULT ''")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_school_years (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        label TEXT NOT NULL,
+                        startDateKey TEXT NOT NULL,
+                        endDateKey TEXT NOT NULL,
+                        isActive INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_levels (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        code TEXT NOT NULL,
+                        label TEXT NOT NULL,
+                        displayOrder INTEGER NOT NULL,
+                        colorHex INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_absence_levels_code ON absence_levels(code)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_sessions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        code TEXT NOT NULL,
+                        label TEXT NOT NULL,
+                        period TEXT NOT NULL,
+                        startMinutes INTEGER NOT NULL,
+                        endMinutes INTEGER NOT NULL,
+                        activeDaysCsv TEXT NOT NULL,
+                        isEnabled INTEGER NOT NULL,
+                        displayOrder INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_sessions_displayOrder ON absence_sessions(displayOrder)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_calls (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        className TEXT NOT NULL,
+                        levelCode TEXT NOT NULL,
+                        dateKey TEXT NOT NULL,
+                        sessionId INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        startedAtMillis INTEGER NOT NULL,
+                        validatedAtMillis INTEGER,
+                        responsibleUserId INTEGER NOT NULL,
+                        responsibleUserName TEXT NOT NULL,
+                        totalStudents INTEGER NOT NULL,
+                        presentCount INTEGER NOT NULL,
+                        absentCount INTEGER NOT NULL,
+                        lateCount INTEGER NOT NULL,
+                        justifiedCount INTEGER NOT NULL,
+                        unspecifiedCount INTEGER NOT NULL,
+                        notes TEXT NOT NULL,
+                        lastModifiedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_absence_calls_className_dateKey_sessionId ON absence_calls(className, dateKey, sessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_calls_dateKey_sessionId ON absence_calls(dateKey, sessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_calls_status ON absence_calls(status)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_records (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        callId INTEGER NOT NULL,
+                        studentId INTEGER NOT NULL,
+                        studentUid TEXT NOT NULL,
+                        studentName TEXT NOT NULL,
+                        className TEXT NOT NULL,
+                        levelCode TEXT NOT NULL,
+                        dateKey TEXT NOT NULL,
+                        sessionId INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        observation TEXT NOT NULL,
+                        updatedByUserId INTEGER NOT NULL,
+                        updatedByUserName TEXT NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_absence_records_callId_studentId ON absence_records(callId, studentId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_records_dateKey_sessionId ON absence_records(dateKey, sessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_records_studentId_dateKey ON absence_records(studentId, dateKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_records_className_dateKey ON absence_records(className, dateKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_records_status ON absence_records(status)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_justifications (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        recordId INTEGER NOT NULL,
+                        studentId INTEGER NOT NULL,
+                        dateKey TEXT NOT NULL,
+                        reason TEXT NOT NULL,
+                        documentRef TEXT NOT NULL,
+                        approvedByUserId INTEGER NOT NULL,
+                        approvedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_justifications_studentId_dateKey ON absence_justifications(studentId, dateKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_justifications_recordId ON absence_justifications(recordId)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_late_records (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        studentId INTEGER NOT NULL,
+                        studentName TEXT NOT NULL,
+                        className TEXT NOT NULL,
+                        levelCode TEXT NOT NULL,
+                        dateKey TEXT NOT NULL,
+                        sessionId INTEGER NOT NULL,
+                        sessionStartMinutes INTEGER NOT NULL,
+                        arrivalMinutes INTEGER NOT NULL,
+                        minutesLate INTEGER NOT NULL,
+                        observation TEXT NOT NULL,
+                        convertedFromAbsent INTEGER NOT NULL,
+                        recordedByUserId INTEGER NOT NULL,
+                        recordedByUserName TEXT NOT NULL,
+                        recordedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_absence_late_records_studentId_dateKey_sessionId ON absence_late_records(studentId, dateKey, sessionId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_late_records_dateKey ON absence_late_records(dateKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_late_records_className_dateKey ON absence_late_records(className, dateKey)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_notification_templates (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        templateKey TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        body TEXT NOT NULL,
+                        isActive INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_absence_notification_templates_templateKey ON absence_notification_templates(templateKey)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_sms_notifications (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        dedupKey TEXT NOT NULL,
+                        studentId INTEGER NOT NULL,
+                        studentName TEXT NOT NULL,
+                        className TEXT NOT NULL,
+                        parentPhone TEXT NOT NULL,
+                        dateKey TEXT NOT NULL,
+                        sessionIdsCsv TEXT NOT NULL,
+                        sessionLabel TEXT NOT NULL,
+                        eventType TEXT NOT NULL,
+                        messageBody TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        scheduledForMillis INTEGER NOT NULL,
+                        sentAtMillis INTEGER,
+                        errorMessage TEXT NOT NULL,
+                        attempts INTEGER NOT NULL,
+                        createdByUserId INTEGER NOT NULL,
+                        createdAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_absence_sms_notifications_dedupKey ON absence_sms_notifications(dedupKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_sms_notifications_status ON absence_sms_notifications(status)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_sms_notifications_dateKey ON absence_sms_notifications(dateKey)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_sms_notifications_studentId ON absence_sms_notifications(studentId)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_users (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        displayName TEXT NOT NULL,
+                        username TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        assignedClassesCsv TEXT NOT NULL,
+                        canViewDirectorStats INTEGER NOT NULL,
+                        canEditValidatedCalls INTEGER NOT NULL,
+                        canSendSms INTEGER NOT NULL,
+                        isActive INTEGER NOT NULL,
+                        createdAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_absence_users_username ON absence_users(username)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_audit_logs (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        userId INTEGER NOT NULL,
+                        userName TEXT NOT NULL,
+                        action TEXT NOT NULL,
+                        entityType TEXT NOT NULL,
+                        entityId INTEGER NOT NULL,
+                        oldValue TEXT NOT NULL,
+                        newValue TEXT NOT NULL,
+                        timestampMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_audit_logs_timestampMillis ON absence_audit_logs(timestampMillis)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_audit_logs_entityType_entityId ON absence_audit_logs(entityType, entityId)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS absence_parent_contacts (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        studentId INTEGER NOT NULL,
+                        guardianName TEXT NOT NULL,
+                        relation TEXT NOT NULL,
+                        phoneNumber TEXT NOT NULL,
+                        isPrimary INTEGER NOT NULL,
+                        smsOptIn INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_absence_parent_contacts_studentId ON absence_parent_contacts(studentId)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 runCatching {
@@ -234,7 +499,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_5_6,
                         MIGRATION_6_7,
                         MIGRATION_7_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
                     )
                     .build()
                 INSTANCE = instance

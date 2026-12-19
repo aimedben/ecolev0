@@ -732,7 +732,9 @@ object DualDatabaseStorage {
                         badge_code TEXT NOT NULL,
                         biometric_consent INTEGER NOT NULL,
                         has_enrolled_face INTEGER NOT NULL,
-                        created_at INTEGER NOT NULL
+                        created_at INTEGER NOT NULL,
+                        parent_phone TEXT NOT NULL DEFAULT '',
+                        parent_name TEXT NOT NULL DEFAULT ''
                     )
                     """.trimIndent()
                 )
@@ -815,6 +817,8 @@ object DualDatabaseStorage {
                             put("biometric_consent", if (stu.biometricConsent) 1 else 0)
                             put("has_enrolled_face", if (hasFace) 1 else 0)
                             put("created_at", stu.createdAt)
+                            put("parent_phone", stu.parentPhone)
+                            put("parent_name", stu.parentName)
                         }
                     )
                 }
@@ -1076,6 +1080,14 @@ object DualDatabaseStorage {
                     val modelVer = cursor.getOptString(stuCols, "embeddingModelVersion", "embedding_model_version")
                     val dim = cursor.getOptInt(stuCols, "embeddingDimension", "embedding_dimension") ?: 0
                     val enrolledAt = cursor.getOptLong(stuCols, "faceEnrolledAt", "face_enrolled_at")
+                    val parentPhoneRaw = cursor.getOptString(
+                        stuCols,
+                        "parentPhone", "parent_phone", "telephone_parent", "tel_parent", "telephone", "phone"
+                    ).orEmpty().trim()
+                    val parentNameRaw = cursor.getOptString(
+                        stuCols,
+                        "parentName", "parent_name", "nom_parent", "tuteur"
+                    ).orEmpty().trim()
 
                     students.add(
                         StudentEntity(
@@ -1094,7 +1106,9 @@ object DualDatabaseStorage {
                             encryptedFaceEmbedding = encVec,
                             embeddingModelVersion = modelVer,
                             embeddingDimension = dim,
-                            faceEnrolledAt = enrolledAt
+                            faceEnrolledAt = enrolledAt,
+                            parentPhone = if (parentPhoneRaw.isNotBlank()) StudentEntity.normalizePhoneNumber(parentPhoneRaw) else "",
+                            parentName = parentNameRaw
                         )
                     )
                     autoStuId++

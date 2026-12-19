@@ -109,6 +109,7 @@ fun FaceCaptureDialogScreen(
     metricsTracker: PerformanceMetricsTracker = remember { PerformanceMetricsTracker() },
     studentReferenceId: String = "",
     onEmbeddingCaptured: (String) -> Unit,
+    onEmbeddingAndPhotoCaptured: ((String, ByteArray?) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     BackHandler { onDismiss() }
@@ -138,11 +139,13 @@ fun FaceCaptureDialogScreen(
     }
     val scannerSnapshot by snapshotFlow.collectAsState()
     var capturedSamples by remember { mutableStateOf<List<FloatArray>>(emptyList()) }
+    var capturedPortraitJpeg by remember { mutableStateOf<ByteArray?>(null) }
     var captureCompleted by remember { mutableStateOf(false) }
     var boundHandles by remember { mutableStateOf<BoundCameraHandles?>(null) }
     var activeAnalyzer by remember { mutableStateOf<SmartCameraAnalyzer?>(null) }
 
     val latestSamples by rememberUpdatedState(capturedSamples)
+    val latestPortraitJpeg by rememberUpdatedState(capturedPortraitJpeg)
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -176,19 +179,27 @@ fun FaceCaptureDialogScreen(
                 targetSampleCount = TARGET_FRONTAL_SAMPLES
             )
             SoundFeedbackPlayer.playAccepted(true)
+            val portraitToSave = latestPortraitJpeg
             coroutineScope.launch {
                 val encrypted = withContext(Dispatchers.Default) {
                     val fused = faceEngine.fuseFrontalDescriptors(samples)
                     faceEngine.cryptoManager.encryptEmbedding(fused)
                 }
-                onEmbeddingCaptured(encrypted)
+                if (onEmbeddingAndPhotoCaptured != null) {
+                    onEmbeddingAndPhotoCaptured(encrypted, portraitToSave)
+                } else {
+                    onEmbeddingCaptured(encrypted)
+                }
             }
         }
     }
 
-    val recordFrontalSample: (FloatArray, SmartCameraAnalyzer?) -> Unit =
-        { descriptor, analyzer ->
+    val recordFrontalSample: (FloatArray, ByteArray?, SmartCameraAnalyzer?) -> Unit =
+        { descriptor, portraitJpeg, analyzer ->
             if (!captureCompleted) {
+                if (portraitJpeg != null && portraitJpeg.isNotEmpty() && capturedPortraitJpeg == null) {
+                    capturedPortraitJpeg = portraitJpeg
+                }
                 val updated = latestSamples + descriptor
                 capturedSamples = updated
                 if (updated.size >= TARGET_FRONTAL_SAMPLES) {
@@ -224,11 +235,13 @@ fun FaceCaptureDialogScreen(
                         engine = faceEngine,
                         metricsTracker = metricsTracker,
                         timeoutMs = 1200L,
-                        frontalEnrollmentMode = true
+                        frontalEnrollmentMode = true,
+                        captureProfilePhoto = true,
+                        mirrorProfilePhoto = handles.usingFrontCamera
                     )
                 ) {
                     is CaptureAndExtractOutcome.Success -> {
-                        recordFrontalSample(outcome.descriptor, activeAnalyzer)
+                        recordFrontalSample(outcome.descriptor, outcome.profilePhotoJpeg, activeAnalyzer)
                     }
                     is CaptureAndExtractOutcome.RetryRequired -> {
                         snapshotFlow.value = snapshotFlow.value.copy(
@@ -332,6 +345,7 @@ fun FaceCaptureDialogScreen(
                         IconButton(
                             onClick = {
                                 capturedSamples = emptyList()
+                                capturedPortraitJpeg = null
                                 snapshotFlow.value = snapshotFlow.value.copy(
                                     capturedSampleCount = 0,
                                     targetSampleCount = TARGET_FRONTAL_SAMPLES,
@@ -510,6 +524,7 @@ fun FaceCaptureDialogScreen(
                                 getEnrollmentSampleProgress = {
                                     latestSamples.size to TARGET_FRONTAL_SAMPLES
                                 },
+                                captureProfilePhoto = true,
                                 requiredStableFrames = 1,
                                 captureCooldownMs = 140L,
                                 maxCenterDelta = 0.08f,
@@ -524,7 +539,11 @@ fun FaceCaptureDialogScreen(
                                 onFaceReadyForCapture = { captured ->
                                     if (!disposed && !captureCompleted) {
                                         coroutineScope.launch {
-                                            recordFrontalSample(captured.descriptor, analyzer)
+                                            recordFrontalSample(
+                                                captured.descriptor,
+                                                captured.profilePhotoJpeg,
+                                                analyzer
+                                            )
                                         }
                                     }
                                 },
@@ -754,8 +773,13 @@ fun FaceCaptureDialogScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
+                                    val photoSavedNote = when (strings.languageCode.uppercase()) {
+                                        "AR" -> "صورة الملف الشخصي • تشفير AES-GCM محلي"
+                                        "EN" -> "Profile photo saved • Local AES-GCM vector"
+                                        else -> "Photo de profil enregistrée • Vecteur AES-GCM local"
+                                    }
                                     Text(
-                                        text = strings.noPhotoSavedLocalAes,
+                                        text = photoSavedNote,
                                         color = Color.White.copy(alpha = 0.78f),
                                         style = MaterialTheme.typography.labelSmall
                                     )
@@ -823,8 +847,13 @@ fun FaceCaptureDialogScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
+                                    val photoSavedNote = when (strings.languageCode.uppercase()) {
+                                        "AR" -> "صورة الملف الشخصي • تشفير AES-GCM محلي"
+                                        "EN" -> "Profile photo saved • Local AES-GCM vector"
+                                        else -> "Photo de profil enregistrée • Vecteur AES-GCM local"
+                                    }
                                     Text(
-                                        text = strings.noPhotoSavedLocalAes,
+                                        text = photoSavedNote,
                                         color = Color.White.copy(alpha = 0.78f),
                                         style = MaterialTheme.typography.labelSmall
                                     )

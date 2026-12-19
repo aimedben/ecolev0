@@ -114,6 +114,8 @@ import com.example.licensing.ActivationOutcome
 import com.example.licensing.LicenseStatus
 import com.example.metrics.PerformanceSnapshot
 import com.example.security.AdminPinUpdateResult
+import com.example.ui.components.CanteenFloatingBottomBar
+import com.example.ui.components.CanteenSoftColors
 import com.example.ui.components.CastDevicePickerSheet
 import com.example.ui.components.CastStatusButton
 import com.example.ui.components.DualDatabaseUploadDialog
@@ -134,9 +136,12 @@ import com.example.ui.screens.MealsScreen
 import com.example.ui.screens.QuickMealEditSheet
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StatisticsScreen
+import com.example.absence.AbsenceAnalytics
+import com.example.ui.screens.SpaceHubScreen
 import com.example.ui.screens.StudentsScreen
 import com.example.ui.screens.TvDisplayScreen
 import com.example.ui.screens.WelcomeScreen
+import com.example.ui.screens.absence.AbsenceSpaceHost
 import com.example.ui.screens.mapFailureReasonToMessage
 import com.example.ui.theme.EcoleHorizonTheme
 import com.example.ui.theme.ErrorRedMid
@@ -148,6 +153,7 @@ import com.example.ui.theme.SidebarNavyBottom
 import com.example.ui.theme.SidebarNavyTop
 import com.example.ui.theme.WarningOrangeBgSoft
 import com.example.ui.theme.WarningOrangeDark
+import com.example.ui.viewmodel.AbsenceViewModel
 import com.example.ui.viewmodel.CheckInScreenState
 import com.example.ui.viewmodel.MainViewModel
 import com.example.ui.viewmodel.TvStatisticsPayload
@@ -311,6 +317,10 @@ private fun LicensedAppContent(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val strings = LocalHorizonStrings.current
+
+    val absenceViewModel: AbsenceViewModel = viewModel()
+    val absenceAllRecords by absenceViewModel.allRecords.collectAsStateWithLifecycle()
+    var activeWorkspace by rememberSaveable { mutableStateOf("HUB") }
 
     val classes by viewModel.classes.collectAsStateWithLifecycle()
     val students by viewModel.students.collectAsStateWithLifecycle()
@@ -534,6 +544,34 @@ private fun LicensedAppContent(
         (currentRoute == AppRoute.CheckIn && (checkInState !is CheckInScreenState.Detecting || isScanFullscreen)) ||
         isKioskLocked
 
+    val todayDateKey = remember { AbsenceAnalytics.currentDateKey() }
+    val todaySchoolAbsences = remember(absenceAllRecords, todayDateKey) {
+        absenceAllRecords.count {
+            it.dateKey == todayDateKey && it.status == com.example.data.local.entity.absence.AbsenceStatus.ABSENT
+        }
+    }
+
+    if (activeWorkspace == "HUB") {
+        SpaceHubScreen(
+            schoolName = settings.schoolName.ifBlank { strings.appName },
+            studentCount = activeStudentCount,
+            classCount = classes.size,
+            todayCanteenPresent = todayPresentCount,
+            todayAbsencesCount = todaySchoolAbsences,
+            onOpenCanteenSpace = { activeWorkspace = "CANTINE" },
+            onOpenAbsencesSpace = { activeWorkspace = "ABSENCES" }
+        )
+        return
+    }
+
+    if (activeWorkspace == "ABSENCES") {
+        AbsenceSpaceHost(
+            viewModel = absenceViewModel,
+            onSwitchSpace = { activeWorkspace = "HUB" }
+        )
+        return
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val widthClass = HorizonBreakpoints.classifyWidth(maxWidth)
         val isShortLandscapePhone = maxWidth >= 600.dp && maxHeight < 460.dp
@@ -576,7 +614,8 @@ private fun LicensedAppContent(
                             onOpenAdminPinDialog = {
                                 lockKioskAfterPinSave = false
                                 showAdminPinDialog = true
-                            }
+                            },
+                            onSwitchSpace = { activeWorkspace = "HUB" }
                         )
                     }
 
@@ -694,8 +733,8 @@ private fun LicensedAppContent(
                 val order = listOf(
                     AppRoute.CheckIn,
                     AppRoute.Students,
-                    AppRoute.History,
                     AppRoute.Statistics,
+                    AppRoute.History,
                     AppRoute.Settings
                 )
                 val byRoute = HorizonSidebarItems.associateBy { it.route }
@@ -738,14 +777,27 @@ private fun LicensedAppContent(
                             scope.launch { drawerState.close() }
                             lockKioskAfterPinSave = false
                             showAdminPinDialog = true
+                        },
+                        onSwitchSpace = {
+                            scope.launch { drawerState.close() }
+                            activeWorkspace = "HUB"
                         }
                     )
                 }
             ) {
+                val isSoftWaveHeaderCompact = currentRoute in setOf(
+                    AppRoute.Statistics,
+                    AppRoute.History,
+                    AppRoute.Students,
+                    AppRoute.Classes,
+                    AppRoute.Meals,
+                    AppRoute.Settings
+                )
                 Scaffold(
+                    containerColor = CanteenSoftColors.BackgroundCream,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     topBar = {
-                        if (!hideSidebarForScreen) {
+                        if (!hideSidebarForScreen && !isSoftWaveHeaderCompact) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -807,49 +859,13 @@ private fun LicensedAppContent(
                         }
                     },
                     bottomBar = {
-                        if (!hideSidebarForScreen && !isShortLandscapePhone) {
-                            // Keep bottom navigation bar strictly LTR even in Arabic RTL so tabs never mirror
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                NavigationBar(
-                                    containerColor = SidebarNavyTop,
-                                    modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
-                                ) {
-                                    compactBottomRoutes.forEach { item ->
-                                        val selected = currentRoute == item.route
-                                        val itemLabel = item.labelSelector(strings)
-                                        val shortLabel = when (item.route) {
-                                            AppRoute.Settings -> strings.navSettingsShort
-                                            else -> itemLabel
-                                        }
-                                        NavigationBarItem(
-                                            selected = selected,
-                                            onClick = { navigateTo(item.route) },
-                                            icon = {
-                                                Icon(
-                                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                    contentDescription = itemLabel
-                                                )
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = shortLabel,
-                                                    fontSize = 11.sp,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = Color.White,
-                                                selectedTextColor = Color.White,
-                                                indicatorColor = PrimaryViolet,
-                                                unselectedIconColor = SidebarInactiveText,
-                                                unselectedTextColor = SidebarInactiveText
-                                            )
-                                        )
-                                    }
-                                }
-                            }
+                        if (!hideSidebarForScreen && !isShortLandscapePhone && !isSoftWaveHeaderCompact) {
+                            CanteenFloatingBottomBar(
+                                items = compactBottomRoutes,
+                                currentRoute = currentRoute,
+                                strings = strings,
+                                onNavigate = ::navigateTo
+                            )
                         }
                     },
                     contentWindowInsets = WindowInsets(0, 0, 0, 0)
@@ -931,8 +947,19 @@ private fun LicensedAppContent(
                                 pendingVectorExportStudent = stu
                                 val safeId = StudentEntity.sanitizeReferenceFileKey(stu.referenceId)
                                 singleStudentVectorExportLauncher.launch("vecteur_${safeId}.json")
-                            }
+                            },
+                            onOpenCompactMenu = { scope.launch { drawerState.open() } }
                         )
+
+                        if (isSoftWaveHeaderCompact && !hideSidebarForScreen && !isShortLandscapePhone) {
+                            CanteenFloatingBottomBar(
+                                items = compactBottomRoutes,
+                                currentRoute = currentRoute,
+                                strings = strings,
+                                onNavigate = ::navigateTo,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+                        }
 
                         if (isKioskLocked && currentRoute == AppRoute.CheckIn) {
                             Surface(
@@ -1041,7 +1068,7 @@ private fun LicensedAppContent(
         )
     }
 
-    // Dedicated biometric face capture camera modal (zero photos saved!)
+    // Dedicated biometric face capture camera modal (also saves portrait as student profile photo)
     activeCaptureStudent?.let { stu ->
         FaceCaptureDialogScreen(
             studentName = stu.fullName,
@@ -1052,6 +1079,9 @@ private fun LicensedAppContent(
             studentReferenceId = stu.referenceId,
             onEmbeddingCaptured = { encryptedEmbedding ->
                 viewModel.enrollEncryptedFaceVector(stu.id, encryptedEmbedding)
+            },
+            onEmbeddingAndPhotoCaptured = { encryptedEmbedding, profilePhotoJpeg ->
+                viewModel.enrollEncryptedFaceVector(stu.id, encryptedEmbedding, profilePhotoJpeg)
             },
             onDismiss = { activeCaptureStudent = null }
         )
@@ -1588,7 +1618,8 @@ private fun AppNavHost(
     onExportDualDatabases: () -> Unit,
     onExportVectorsJson: () -> Unit,
     onOpenStudentsImportDialog: () -> Unit,
-    onExportStudentVector: (StudentEntity) -> Unit
+    onExportStudentVector: (StudentEntity) -> Unit,
+    onOpenCompactMenu: (() -> Unit)? = null
 ) {
     NavHost(
         navController = navController,
@@ -1655,7 +1686,8 @@ private fun AppNavHost(
                 onSaveMealPhoto = viewModel::savePickedMealPhoto,
                 onAddCustomMealItem = viewModel::saveCustomMealItem,
                 onDeleteCustomMealItem = viewModel::deleteCustomMealItem,
-                onResetDefaults = viewModel::resetWeeklyMeals
+                onResetDefaults = viewModel::resetWeeklyMeals,
+                onOpenMenu = onOpenCompactMenu
             )
         }
 
@@ -1680,7 +1712,8 @@ private fun AppNavHost(
                 onAssignVectorRecord = viewModel::assignVectorRecordToStudent,
                 onExportStudentVector = onExportStudentVector,
                 onExportStudentsWithVectors = onExportVectorsJson,
-                onOpenStudentsImportDialog = onOpenStudentsImportDialog
+                onOpenStudentsImportDialog = onOpenStudentsImportDialog,
+                onOpenMenu = onOpenCompactMenu
             )
         }
 
@@ -1692,7 +1725,8 @@ private fun AppNavHost(
                 todayAttendance = todayAttendance,
                 onAddClass = viewModel::addClass,
                 onUpdateClass = viewModel::updateClass,
-                onDeleteClass = viewModel::deleteClass
+                onDeleteClass = viewModel::deleteClass,
+                onOpenMenu = onOpenCompactMenu
             )
         }
 
@@ -1708,7 +1742,8 @@ private fun AppNavHost(
                         dateKey = historySummary.dateKey,
                         markPresent = markPresent
                     )
-                }
+                },
+                onOpenMenu = onOpenCompactMenu
             )
         }
 
@@ -1731,7 +1766,8 @@ private fun AppNavHost(
                 },
                 onRefreshCastPayload = { payload ->
                     viewModel.refreshStatisticsSnapshotIfActive(payload)
-                }
+                },
+                onOpenMenu = onOpenCompactMenu
             )
         }
 
@@ -1777,7 +1813,8 @@ private fun AppNavHost(
                 onPurgeBiometrics = viewModel::purgeBiometrics,
                 onOpenTvDisplay = { onNavigate(AppRoute.TvDisplay) },
                 performanceSnapshot = performanceSnapshot,
-                pendingSyncCount = pendingSyncCount
+                pendingSyncCount = pendingSyncCount,
+                onOpenMenu = onOpenCompactMenu
             )
         }
 

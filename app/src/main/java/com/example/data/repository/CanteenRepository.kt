@@ -270,14 +270,27 @@ class CanteenRepository(
         }
     }
 
-    suspend fun enrollStudentEmbedding(studentId: Int, encryptedEmbedding: String): StudentEntity? {
+    suspend fun enrollStudentEmbedding(
+        studentId: Int,
+        encryptedEmbedding: String,
+        profilePhotoJpeg: ByteArray? = null
+    ): StudentEntity? {
         val current = dao.getStudentById(studentId) ?: return null
+        val savedPhotoUri = if (profilePhotoJpeg != null && profilePhotoJpeg.isNotEmpty()) {
+            ProfilePhotoStorage.saveProfilePhotoJpeg(context, profilePhotoJpeg)
+        } else {
+            null
+        }
+        if (savedPhotoUri != null && current.profilePhotoUri != null && current.profilePhotoUri != savedPhotoUri) {
+            ProfilePhotoStorage.deletePhotoIfManaged(context, current.profilePhotoUri)
+        }
         val updated = current.copy(
             encryptedFaceEmbedding = encryptedEmbedding,
             embeddingModelVersion = FaceRecognitionEngine.MODEL_VERSION,
             embeddingDimension = FaceRecognitionEngine.EMBEDDING_DIMENSION,
             faceEnrolledAt = System.currentTimeMillis(),
-            biometricConsent = true
+            biometricConsent = true,
+            profilePhotoUri = savedPhotoUri ?: current.profilePhotoUri
         )
         dao.updateStudent(updated)
         VectorBundleStorage.saveEncryptedPerStudentVector(context, updated)
@@ -676,6 +689,8 @@ class CanteenRepository(
                             id = 0,
                             studentUid = ref,
                             profilePhotoUri = prev?.profilePhotoUri,
+                            parentPhone = stu.parentPhone.ifBlank { prev?.parentPhone.orEmpty() },
+                            parentName = stu.parentName.ifBlank { prev?.parentName.orEmpty() },
                             encryptedFaceEmbedding = reEncrypted,
                             embeddingModelVersion = matchedFace.modelVersion,
                             embeddingDimension = matchedFace.embeddingDimension,
@@ -687,12 +702,20 @@ class CanteenRepository(
                             cryptoManager.decryptEmbedding(stu.encryptedFaceEmbedding) != null
                         if (inlineOk) {
                             attachedFaces++
-                            stu.copy(id = 0, studentUid = ref, profilePhotoUri = prev?.profilePhotoUri)
+                            stu.copy(
+                                id = 0,
+                                studentUid = ref,
+                                profilePhotoUri = prev?.profilePhotoUri,
+                                parentPhone = stu.parentPhone.ifBlank { prev?.parentPhone.orEmpty() },
+                                parentName = stu.parentName.ifBlank { prev?.parentName.orEmpty() }
+                            )
                         } else {
                             stu.copy(
                                 id = 0,
                                 studentUid = ref,
                                 profilePhotoUri = prev?.profilePhotoUri,
+                                parentPhone = stu.parentPhone.ifBlank { prev?.parentPhone.orEmpty() },
+                                parentName = stu.parentName.ifBlank { prev?.parentName.orEmpty() },
                                 encryptedFaceEmbedding = if (parsedFaces == null) prev?.encryptedFaceEmbedding else null,
                                 embeddingModelVersion = if (parsedFaces == null) prev?.embeddingModelVersion else null,
                                 embeddingDimension = if (parsedFaces == null) (prev?.embeddingDimension ?: 0) else 0,
@@ -737,7 +760,9 @@ class CanteenRepository(
                             className = stu.className.ifBlank { existing.className },
                             gender = stu.gender.ifBlank { existing.gender },
                             isActive = stu.isActive,
-                            badgeCode = stu.badgeCode.ifBlank { existing.badgeCode }
+                            badgeCode = stu.badgeCode.ifBlank { existing.badgeCode },
+                            parentPhone = stu.parentPhone.ifBlank { existing.parentPhone },
+                            parentName = stu.parentName.ifBlank { existing.parentName }
                         )
                         if (matchedFace != null) {
                             attachedFaces++

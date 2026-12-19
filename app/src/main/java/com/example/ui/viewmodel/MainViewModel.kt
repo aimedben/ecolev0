@@ -1115,11 +1115,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun enrollEncryptedFaceVector(studentId: Int, encryptedEmbedding: String) {
+    fun enrollEncryptedFaceVector(
+        studentId: Int,
+        encryptedEmbedding: String,
+        profilePhotoJpeg: ByteArray? = null
+    ) {
         if (!requireActiveLicense()) return
         viewModelScope.launch {
             faceEngine.invalidateStudentCache(studentId)
-            val updated = repository.enrollStudentEmbedding(studentId, encryptedEmbedding)
+            val updated = repository.enrollStudentEmbedding(
+                studentId = studentId,
+                encryptedEmbedding = encryptedEmbedding,
+                profilePhotoJpeg = profilePhotoJpeg
+            )
             verifyPhotoPrivacy()
             if (updated != null) {
                 _snackbarMessage.value = String.format(currentStrings().snackFaceEnrolledFmt, updated.fullName)

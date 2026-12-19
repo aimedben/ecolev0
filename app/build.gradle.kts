@@ -140,6 +140,7 @@ dependencies {
   implementation(libs.play.services.cast.framework)
   implementation(libs.androidx.mediarouter)
   implementation(libs.zxing.core)
+  implementation(libs.androidx.work.runtime.ktx)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

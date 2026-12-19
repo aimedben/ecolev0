@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.RestaurantMenu
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -117,6 +118,7 @@ fun SchoolSidebar(
     onCastToTv: () -> Unit = { onNavigate(AppRoute.TvDisplay) },
     isAdminPinConfigured: Boolean = false,
     onOpenAdminPinDialog: () -> Unit = {},
+    onSwitchSpace: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalHorizonStrings.current
@@ -431,6 +433,41 @@ fun SchoolSidebar(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+            }
+        }
+
+        // Switch workspace (Cantine / Absences Hub)
+        if (onSwitchSpace != null) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White.copy(alpha = 0.14f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .minimumInteractiveComponentSize()
+                    .testTag("switch_space_button")
+                    .clickable { onSwitchSpace() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapHoriz,
+                        contentDescription = "Changer d'espace",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Changer d'espace",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
             }
         }

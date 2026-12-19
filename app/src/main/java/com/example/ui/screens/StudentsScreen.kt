@@ -48,6 +48,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FaceRetouchingNatural
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
@@ -67,6 +69,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -96,6 +99,10 @@ import com.example.data.local.DecodedFaceVectorRecord
 import com.example.data.local.ParsedFacesDb
 import com.example.data.local.entity.SchoolClassEntity
 import com.example.data.local.entity.StudentEntity
+import androidx.compose.material.icons.rounded.Groups
+import com.example.ui.components.CanteenHeaderActionButton
+import com.example.ui.components.CanteenSoftColors
+import com.example.ui.components.CanteenWaveHeader
 import com.example.ui.components.LightScreenBackdrop
 import com.example.ui.components.StudentAvatar
 import com.example.ui.i18n.HorizonStrings
@@ -137,6 +144,7 @@ fun StudentsScreen(
     onExportStudentVector: (StudentEntity) -> Unit = {},
     onExportStudentsWithVectors: () -> Unit = {},
     onOpenStudentsImportDialog: () -> Unit = {},
+    onOpenMenu: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalHorizonStrings.current
@@ -283,33 +291,58 @@ fun StudentsScreen(
         LightScreenBackdrop()
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
-                .padding(horizontal = hPad, vertical = vPad),
-            verticalArrangement = Arrangement.spacedBy(if (isPhone) 10.dp else 14.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
-            // Header
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = if (isNarrowPhone) strings.studentsTitleShort else strings.studentsTitle,
-                    style = if (isPhone) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = String.format(strings.studentsCountFmt, filtered.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (isPhone) {
+                CanteenWaveHeader(
+                    title = if (isNarrowPhone) strings.studentsTitleShort else strings.studentsTitle,
+                    subtitle = String.format(strings.studentsCountFmt, filtered.size),
+                    icon = Icons.Rounded.Groups,
+                    applyStatusBarPadding = true,
+                    onIconClick = onOpenMenu,
+                    iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.studentsTitle,
+                    trailingActions = {
+                        CanteenHeaderActionButton(
+                            icon = Icons.Rounded.Add,
+                            contentDescription = strings.addStudentButton,
+                            onClick = openNewStudent,
+                            testTag = "add_student_header_button"
+                        )
+                    }
                 )
             }
 
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
+                    .padding(horizontal = hPad)
+                    .padding(top = if (isPhone) 4.dp else vPad, bottom = 0.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isPhone) 10.dp else 14.dp)
+            ) {
+                if (!isPhone) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = strings.studentsTitle,
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = String.format(strings.studentsCountFmt, filtered.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
             // Search bar
             Surface(
-                shape = RoundedCornerShape(if (isPhone) 18.dp else 50.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp,
+                shape = RoundedCornerShape(50),
+                color = CanteenSoftColors.CardWhite,
+                shadowElevation = 4.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OutlinedTextField(
@@ -325,7 +358,13 @@ fun StudentsScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = CanteenSoftColors.OrangePrimary
+                        )
+                    },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = {
@@ -337,7 +376,13 @@ fun StudentsScreen(
                         }
                     },
                     singleLine = true,
-                    shape = RoundedCornerShape(if (isPhone) 18.dp else 50.dp),
+                    shape = RoundedCornerShape(50),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.55f),
+                        unfocusedBorderColor = CanteenSoftColors.PeachSoft,
+                        focusedContainerColor = CanteenSoftColors.CardWhite,
+                        unfocusedContainerColor = CanteenSoftColors.CardWhite
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("student_search_field")
@@ -364,6 +409,7 @@ fun StudentsScreen(
                                 selectedClassFilter = cls
                                 currentPage = 1
                             },
+                            shape = RoundedCornerShape(50),
                             leadingIcon = if (isSelected) {
                                 {
                                     Icon(
@@ -380,19 +426,19 @@ fun StudentsScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = PrimaryViolet,
+                                selectedContainerColor = CanteenSoftColors.OrangePrimary,
                                 selectedLabelColor = Color.White,
                                 selectedLeadingIconColor = Color.White,
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                labelColor = MaterialTheme.colorScheme.onSurface
+                                containerColor = CanteenSoftColors.CardWhite,
+                                labelColor = CanteenSoftColors.TextPrimary
                             ),
                             border = FilterChipDefaults.filterChipBorder(
                                 enabled = true,
                                 selected = isSelected,
-                                borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                                selectedBorderColor = PrimaryViolet,
+                                borderColor = CanteenSoftColors.PeachSoft,
+                                selectedBorderColor = CanteenSoftColors.OrangePrimary,
                                 borderWidth = 1.dp,
-                                selectedBorderWidth = 1.5.dp
+                                selectedBorderWidth = 1.dp
                             )
                         )
                     }
@@ -403,6 +449,7 @@ fun StudentsScreen(
                     FilterChip(
                         selected = isCustomSort,
                         onClick = { sortMenuExpanded = true },
+                        shape = RoundedCornerShape(50),
                         leadingIcon = {
                             Icon(
                                 Icons.AutoMirrored.Rounded.Sort,
@@ -419,20 +466,20 @@ fun StudentsScreen(
                             )
                         },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = PrimaryViolet,
+                            selectedContainerColor = CanteenSoftColors.OrangePrimary,
                             selectedLabelColor = Color.White,
                             selectedLeadingIconColor = Color.White,
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            labelColor = MaterialTheme.colorScheme.onSurface,
-                            iconColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            containerColor = CanteenSoftColors.CardWhite,
+                            labelColor = CanteenSoftColors.TextPrimary,
+                            iconColor = CanteenSoftColors.OrangePrimary
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
                             selected = isCustomSort,
-                            borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                            selectedBorderColor = PrimaryViolet,
+                            borderColor = CanteenSoftColors.PeachSoft,
+                            selectedBorderColor = CanteenSoftColors.OrangePrimary,
                             borderWidth = 1.dp,
-                            selectedBorderWidth = 1.5.dp
+                            selectedBorderWidth = 1.dp
                         )
                     )
                     DropdownMenu(
@@ -485,7 +532,7 @@ fun StudentsScreen(
                             .weight(1f)
                             .fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = 88.dp)
+                        contentPadding = PaddingValues(bottom = if (isPhone) 110.dp else 88.dp)
                     ) {
                         items(displayedStudents, key = { it.id }) { stu ->
                             MobileStudentCard(
@@ -581,7 +628,7 @@ fun StudentsScreen(
                         } else {
                             LazyColumn(
                                 modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(bottom = 84.dp)
+                                contentPadding = PaddingValues(bottom = if (isPhone) 110.dp else 84.dp)
                             ) {
                                 items(displayedStudents, key = { it.id }) { stu ->
                                     Row(
@@ -669,6 +716,7 @@ fun StudentsScreen(
                 }
             }
         }
+        }
 
         FloatingActionButton(
             onClick = openNewStudent,
@@ -678,7 +726,7 @@ fun StudentsScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(16.dp)
+                .padding(end = 16.dp, bottom = if (isPhone) 100.dp else 16.dp)
                 .testTag("add_student_button")
         ) {
             Icon(
@@ -1410,9 +1458,13 @@ private fun StudentEditorDialog(
         mutableStateOf(!isNew && initialStudent.badgeCode != initialStudent.referenceId)
     }
     var profilePhotoUri by remember(initialStudent.id) { mutableStateOf(initialStudent.profilePhotoUri) }
+    var parentPhone by remember(initialStudent.id) { mutableStateOf(initialStudent.parentPhone) }
+    var parentName by remember(initialStudent.id) { mutableStateOf(initialStudent.parentName) }
     var isSavingPhoto by remember { mutableStateOf(false) }
     var classMenuExpanded by remember { mutableStateOf(false) }
     val hasValidName = firstName.isNotBlank() || lastName.isNotBlank()
+    val cleanParentPhone = if (parentPhone.isBlank()) "" else StudentEntity.normalizePhoneNumber(parentPhone)
+    val isParentPhoneError = parentPhone.isNotBlank() && !StudentEntity.isValidParentPhone(parentPhone)
     val composedName = StudentEntity.composeFullName(firstName, lastName, initialStudent.fullName)
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -1773,6 +1825,44 @@ private fun StudentEditorDialog(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            OutlinedTextField(
+                value = parentPhone,
+                onValueChange = { parentPhone = it },
+                label = { Text("Téléphone du parent (SMS — optionnel)") },
+                placeholder = { Text("0550123456 ou +213550123456") },
+                leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
+                isError = isParentPhoneError,
+                supportingText = {
+                    Text(
+                        text = when {
+                            isParentPhoneError -> "Format invalide (ex: 05/06/07XXXXXXXX ou +213XXXXXXXXX)"
+                            cleanParentPhone.isNotBlank() -> "Numéro valide pour notifications SMS"
+                            else -> "Optionnel — requis uniquement pour l'envoi SMS"
+                        },
+                        color = when {
+                            isParentPhoneError -> ErrorRedMid
+                            cleanParentPhone.isNotBlank() -> AcceptedGreenDark
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("student_parent_phone_input")
+            )
+
+            OutlinedTextField(
+                value = parentName,
+                onValueChange = { parentName = it },
+                label = { Text("Nom du parent / tuteur (optionnel)") },
+                leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("student_parent_name_input")
+            )
+
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
@@ -1918,7 +2008,9 @@ private fun StudentEditorDialog(
                                         isActive = isActive,
                                         biometricConsent = biometricConsent,
                                         badgeCode = badgeCode.trim().ifEmpty { initialStudent.badgeCode },
-                                        profilePhotoUri = profilePhotoUri
+                                        profilePhotoUri = profilePhotoUri,
+                                        parentPhone = cleanParentPhone,
+                                        parentName = parentName.trim()
                                     )
                                 )
                             }
@@ -1961,7 +2053,9 @@ private fun StudentEditorDialog(
                                     isActive = isActive,
                                     biometricConsent = biometricConsent,
                                     badgeCode = badgeCode.trim().ifEmpty { initialStudent.badgeCode },
-                                    profilePhotoUri = profilePhotoUri
+                                    profilePhotoUri = profilePhotoUri,
+                                    parentPhone = cleanParentPhone,
+                                    parentName = parentName.trim()
                                 )
                                 onLoadVectorClicked(draftStu)
                             },
@@ -2050,7 +2144,9 @@ private fun StudentEditorDialog(
                                 isActive = isActive,
                                 biometricConsent = biometricConsent,
                                 badgeCode = badgeCode.trim().ifEmpty { initialStudent.badgeCode },
-                                profilePhotoUri = profilePhotoUri
+                                profilePhotoUri = profilePhotoUri,
+                                parentPhone = cleanParentPhone,
+                                parentName = parentName.trim()
                             )
                         )
                     }

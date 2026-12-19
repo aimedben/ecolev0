@@ -61,6 +61,10 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.entity.AttendanceEntity
 import com.example.data.local.entity.SchoolClassEntity
 import com.example.data.local.entity.StudentEntity
+import androidx.compose.material.icons.rounded.Class
+import com.example.ui.components.CanteenHeaderActionButton
+import com.example.ui.components.CanteenSoftColors
+import com.example.ui.components.CanteenWaveHeader
 import com.example.ui.components.LightScreenBackdrop
 import com.example.ui.i18n.LocalHorizonStrings
 import com.example.ui.theme.AcceptedGreenMid
@@ -79,6 +83,7 @@ fun ClassesScreen(
     onAddClass: (String, String, String) -> Unit,
     onUpdateClass: (SchoolClassEntity, String, String, String) -> Unit,
     onDeleteClass: (SchoolClassEntity) -> Unit,
+    onOpenMenu: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
@@ -93,39 +98,65 @@ fun ClassesScreen(
         LightScreenBackdrop()
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
-                .padding(horizontal = hPad, vertical = vPad),
-            verticalArrangement = Arrangement.spacedBy(if (isPhone) 12.dp else 16.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
-            Text(
-                text = strings.classesTitle,
-                style = if (isPhone) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (isPhone) {
+                CanteenWaveHeader(
+                    title = strings.classesTitle,
+                    subtitle = "${classes.size} classes",
+                    icon = Icons.Rounded.Class,
+                    applyStatusBarPadding = true,
+                    onIconClick = onOpenMenu,
+                    iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.classesTitle,
+                    trailingActions = {
+                        CanteenHeaderActionButton(
+                            icon = Icons.Rounded.Add,
+                            contentDescription = strings.addClassButton,
+                            onClick = { showAddDialog = true },
+                            testTag = "add_class_header_button"
+                        )
+                    }
+                )
+            }
 
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = if (isPhone) 280.dp else 240.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                contentPadding = PaddingValues(bottom = 88.dp),
-                modifier = Modifier.fillMaxSize()
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
+                    .padding(horizontal = hPad)
+                    .padding(top = if (isPhone) 4.dp else vPad, bottom = 0.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isPhone) 12.dp else 16.dp)
             ) {
-                items(classes, key = { it.id }) { cls ->
-                    val classStudents = students.filter { it.className == cls.name && it.isActive }
-                    val checkedToday = todayAttendance.count { it.className == cls.name }
-                    val ratio = if (classStudents.isNotEmpty()) {
-                        checkedToday.toFloat() / classStudents.size.toFloat()
-                    } else 0f
+                if (!isPhone) {
+                    Text(
+                        text = strings.classesTitle,
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 4.dp
-                    ) {
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = if (isPhone) 280.dp else 240.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(bottom = if (isPhone) 108.dp else 88.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(classes, key = { it.id }) { cls ->
+                        val classStudents = students.filter { it.className == cls.name && it.isActive }
+                        val checkedToday = todayAttendance.count { it.className == cls.name }
+                        val ratio = if (classStudents.isNotEmpty()) {
+                            checkedToday.toFloat() / classStudents.size.toFloat()
+                        } else 0f
+
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = CanteenSoftColors.CardWhite,
+                            shadowElevation = 6.dp
+                        ) {
                         Column(
                             modifier = Modifier.padding(if (isPhone) 16.dp else 18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -208,6 +239,7 @@ fun ClassesScreen(
                 }
             }
         }
+        }
 
         FloatingActionButton(
             onClick = { showAddDialog = true },
@@ -217,7 +249,7 @@ fun ClassesScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(16.dp)
+                .padding(end = 16.dp, bottom = if (isPhone) 100.dp else 16.dp)
                 .testTag("add_class_button")
         ) {
             Icon(

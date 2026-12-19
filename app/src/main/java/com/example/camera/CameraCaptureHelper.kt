@@ -5,6 +5,7 @@ import android.graphics.RectF
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
+import com.example.data.local.ProfilePhotoStorage
 import com.example.face.QualityIssue
 import com.example.face.ScannerState
 import com.example.metrics.LatencyStage
@@ -16,7 +17,10 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 
 sealed interface CaptureAndExtractOutcome {
-    data class Success(val descriptor: FloatArray) : CaptureAndExtractOutcome
+    data class Success(
+        val descriptor: FloatArray,
+        val profilePhotoJpeg: ByteArray? = null
+    ) : CaptureAndExtractOutcome
     data class RetryRequired(val state: ScannerState, val issue: QualityIssue) : CaptureAndExtractOutcome
     data class Error(val reason: String) : CaptureAndExtractOutcome
 }
@@ -36,7 +40,9 @@ object CameraCaptureHelper {
         metricsTracker: PerformanceMetricsTracker,
         fallbackDescriptor: FloatArray? = null,
         timeoutMs: Long = 1150L,
-        frontalEnrollmentMode: Boolean = false
+        frontalEnrollmentMode: Boolean = false,
+        captureProfilePhoto: Boolean = false,
+        mirrorProfilePhoto: Boolean = false
     ): CaptureAndExtractOutcome {
         val capturedProxy = withTimeoutOrNull(timeoutMs) {
             awaitImageProxy(imageCapture, executor)
@@ -104,10 +110,20 @@ object CameraCaptureHelper {
                 )
             }
 
+            val primaryFace = faces.first()
             val descriptor = metricsTracker.measure(LatencyStage.EMBEDDING_EXTRACTION) {
-                engine.extractFaceDescriptor(bitmap, faces.first())
+                engine.extractFaceDescriptor(bitmap, primaryFace)
             }
-            CaptureAndExtractOutcome.Success(descriptor)
+            val portraitJpeg = if (captureProfilePhoto) {
+                ProfilePhotoStorage.encodeSquarePortraitJpeg(
+                    uprightBitmap = bitmap,
+                    faceBoundingBox = primaryFace.boundingBox,
+                    mirrorHorizontally = mirrorProfilePhoto
+                )
+            } else {
+                null
+            }
+            CaptureAndExtractOutcome.Success(descriptor, portraitJpeg)
         } catch (t: Throwable) {
             fallbackOrError(fallbackDescriptor, t.localizedMessage ?: "Erreur d'analyse")
         } finally {

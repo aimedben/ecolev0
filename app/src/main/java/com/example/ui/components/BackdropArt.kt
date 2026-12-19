@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -33,49 +34,62 @@ import com.example.ui.theme.WarningOrangeMid
 @Composable
 fun LightScreenBackdrop(modifier: Modifier = Modifier) {
     val bg = MaterialTheme.colorScheme.background
+    val isDark = bg.red < 0.25f
     Canvas(modifier = modifier.fillMaxSize()) {
         drawRect(color = bg)
 
         val w = size.width
         val h = size.height
 
-        // Subtle lavender wave bottom-right matching prototype
-        val wave1 = Path().apply {
-            moveTo(w * 0.35f, h)
-            cubicTo(w * 0.55f, h * 0.85f, w * 0.80f, h * 0.92f, w, h * 0.72f)
+        // Subtle upper-left soft peach glow
+        drawCircle(
+            color = if (isDark) PrimaryViolet.copy(alpha = 0.08f) else Color(0xFFFFE1CC).copy(alpha = 0.28f),
+            radius = w * 0.45f,
+            center = Offset(w * 0.06f, h * 0.20f)
+        )
+
+        // Delicate bottom-left peach sweep
+        val bottomLeft = Path().apply {
+            moveTo(0f, h * 0.80f)
+            cubicTo(w * 0.26f, h * 0.82f, w * 0.42f, h * 0.92f, w * 0.56f, h)
+            lineTo(0f, h)
+            close()
+        }
+        drawPath(
+            path = bottomLeft,
+            color = if (isDark) PrimaryBlue.copy(alpha = 0.09f) else Color(0xFFFFE1CC).copy(alpha = 0.34f)
+        )
+
+        // Soft bottom-right warm orange-peach wave
+        val waveRight = Path().apply {
+            moveTo(w * 0.50f, h)
+            cubicTo(w * 0.68f, h * 0.86f, w * 0.86f, h * 0.84f, w, h * 0.75f)
             lineTo(w, h)
             close()
         }
         drawPath(
-            path = wave1,
-            brush = Brush.linearGradient(
-                colors = listOf(PrimaryViolet.copy(alpha = 0.25f), PrimaryBlue.copy(alpha = 0.18f)),
-                start = Offset(w * 0.4f, h),
-                end = Offset(w, h * 0.7f)
+            path = waveRight,
+            brush = Brush.verticalGradient(
+                colors = if (isDark) {
+                    listOf(PrimaryViolet.copy(alpha = 0.16f), PrimaryBlue.copy(alpha = 0.08f))
+                } else {
+                    listOf(PrimaryBlue.copy(alpha = 0.32f), Color(0xFFFFE1CC).copy(alpha = 0.24f))
+                },
+                startY = h * 0.75f,
+                endY = h
             )
         )
+    }
+}
 
-        val wave2 = Path().apply {
-            moveTo(w * 0.55f, h)
-            cubicTo(w * 0.72f, h * 0.88f, w * 0.88f, h * 0.94f, w, h * 0.82f)
-            lineTo(w, h)
-            close()
-        }
-        drawPath(
-            path = wave2,
-            color = PrimaryViolet.copy(alpha = 0.30f)
-        )
-
-        // Subtle top-right lavender glow
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(PrimaryViolet.copy(alpha = 0.12f), Color.Transparent),
-                center = Offset(w * 0.92f, h * 0.08f),
-                radius = w * 0.35f
-            ),
-            radius = w * 0.35f,
-            center = Offset(w * 0.92f, h * 0.08f)
-        )
+@Composable
+fun LightScreenBackdrop(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(modifier = modifier) {
+        LightScreenBackdrop(modifier = Modifier.fillMaxSize())
+        content()
     }
 }
 

@@ -96,6 +96,8 @@ import com.example.licensing.LicenseStatus
 import com.example.licensing.LicenseType
 import com.example.metrics.LatencyStage
 import com.example.metrics.PerformanceSnapshot
+import com.example.ui.components.CanteenSoftColors
+import com.example.ui.components.CanteenWaveHeader
 import com.example.ui.components.DualDatabaseUploadDialog
 import com.example.ui.components.LightScreenBackdrop
 import com.example.ui.i18n.LocalHorizonStrings
@@ -160,6 +162,7 @@ fun SettingsScreen(
     onOpenTvDisplay: () -> Unit,
     performanceSnapshot: PerformanceSnapshot = PerformanceSnapshot(),
     pendingSyncCount: Int = 0,
+    onOpenMenu: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalHorizonStrings.current
@@ -216,26 +219,44 @@ fun SettingsScreen(
         }
 
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
-                .padding(horizontal = outerHPad, vertical = outerVPad),
-            verticalArrangement = Arrangement.spacedBy(if (isPhone) 10.dp else 16.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
-            Text(
-                text = strings.settingsTitle,
-                style = if (isPhone) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.ExtraBold
-            )
+            if (isPhone) {
+                CanteenWaveHeader(
+                    title = strings.settingsTitle,
+                    subtitle = draft.schoolName.ifBlank { strings.appName },
+                    icon = Icons.Rounded.Settings,
+                    applyStatusBarPadding = true,
+                    onIconClick = onOpenMenu,
+                    iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.settingsTitle
+                )
+            }
 
-            Surface(
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                shape = RoundedCornerShape(if (isPhone) 20.dp else 24.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp
+                    .fillMaxWidth()
+                    .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
+                    .padding(horizontal = outerHPad)
+                    .padding(top = if (isPhone) 4.dp else outerVPad, bottom = if (isPhone) 98.dp else outerVPad),
+                verticalArrangement = Arrangement.spacedBy(if (isPhone) 10.dp else 16.dp)
             ) {
+                if (!isPhone) {
+                    Text(
+                        text = strings.settingsTitle,
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    shape = RoundedCornerShape(if (isPhone) 24.dp else 26.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 8.dp
+                ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -257,15 +278,15 @@ fun SettingsScreen(
                             tabs.forEachIndexed { idx, label ->
                                 val active = selectedTab == idx
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = if (active) PrimaryViolet else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(50),
+                                    color = if (active) CanteenSoftColors.OrangePrimary else CanteenSoftColors.PeachSoft,
                                     border = BorderStroke(
-                                        width = if (active) 1.5.dp else 1.dp,
-                                        color = if (active) PrimaryViolet else MaterialTheme.colorScheme.outlineVariant
+                                        width = if (active) 0.dp else 1.dp,
+                                        color = if (active) Color.Transparent else CanteenSoftColors.PeachLight
                                     ),
                                     modifier = Modifier
-                                        .heightIn(min = 44.dp)
-                                        .clip(RoundedCornerShape(14.dp))
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(50))
                                         .testTag("settings_tab_$idx")
                                         .clickable { selectedTab = idx }
                                 ) {
@@ -356,6 +377,7 @@ fun SettingsScreen(
                 }
             }
         }
+    }
     }
 
     if (showExportDialog) {

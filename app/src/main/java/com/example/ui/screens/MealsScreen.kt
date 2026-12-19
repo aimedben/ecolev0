@@ -82,6 +82,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.CustomMealItemEntity
 import com.example.data.local.entity.MealPlanEntity
+import androidx.compose.material.icons.rounded.RestaurantMenu
+import com.example.ui.components.CanteenHeaderActionButton
+import com.example.ui.components.CanteenWaveHeader
 import com.example.ui.components.Dish3DStagePlate
 import com.example.ui.components.LightScreenBackdrop
 import com.example.ui.components.MealThumbImage
@@ -187,6 +190,7 @@ fun MealsScreen(
     onAddCustomMealItem: (name: String, category: String, photoUri: String?, dishStyleKey: String) -> Unit,
     onDeleteCustomMealItem: (CustomMealItemEntity) -> Unit,
     onResetDefaults: () -> Unit,
+    onOpenMenu: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalHorizonStrings.current
@@ -226,13 +230,45 @@ fun MealsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = hPad, vertical = if (isPhone) 12.dp else 18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Responsive Header: Stacks action buttons cleanly below title on compact widths
-            if (isNarrowHeader) {
+            if (isPhone) {
+                CanteenWaveHeader(
+                    title = strings.mealsScreenTitle,
+                    subtitle = strings.mealsScreenSubtitle,
+                    icon = Icons.Rounded.RestaurantMenu,
+                    applyStatusBarPadding = true,
+                    onIconClick = onOpenMenu,
+                    iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.mealsScreenTitle,
+                    trailingActions = {
+                        CanteenHeaderActionButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = strings.mealsResetDefaultsButton,
+                            onClick = onResetDefaults,
+                            testTag = "meals_reset_defaults_button"
+                        )
+                        CanteenHeaderActionButton(
+                            icon = Icons.Rounded.FlashOn,
+                            contentDescription = strings.mealsQuickEditButton,
+                            onClick = { quickEditTargetDay = selectedPreviewDay },
+                            testTag = "meals_quick_edit_button"
+                        )
+                    }
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
+                    .padding(horizontal = hPad)
+                    .padding(top = if (isPhone) 4.dp else 18.dp, bottom = if (isPhone) 108.dp else 18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+            // Responsive Header (for wider screens / tablets)
+            if (isPhone) {
+                // Header already rendered via CanteenWaveHeader
+            } else if (isNarrowHeader) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -367,7 +403,7 @@ fun MealsScreen(
 
             // Responsive "Plat du jour" 3D Hero Card
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = SidebarNavyTop,
                 shadowElevation = 10.dp,
                 modifier = Modifier
@@ -379,7 +415,7 @@ fun MealsScreen(
                         .fillMaxWidth()
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(SidebarNavyTop, Color(0xFFD24A10), SidebarNavyBottom)
+                                colors = listOf(SidebarNavyTop, SidebarNavyBottom, Color(0xFFFFAB66))
                             )
                         )
                         .padding(if (isPhone) 14.dp else 20.dp)
@@ -741,7 +777,8 @@ fun MealsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(84.dp))
+            Spacer(modifier = Modifier.height(if (isPhone) 16.dp else 84.dp))
+            }
         }
 
         FloatingActionButton(
@@ -752,7 +789,7 @@ fun MealsScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(16.dp)
+                .padding(end = 16.dp, bottom = if (isPhone) 100.dp else 16.dp)
                 .testTag("meals_add_fab")
         ) {
             Icon(
