@@ -161,6 +161,78 @@ class FaceQualityAnalyzer(
     }
 
     /**
+     * Real-world canteen live check-in evaluation:
+     * Tolerates softer indoor front-camera sharpness, natural slightly-angled gaze toward a
+     * mounted phone/tablet, and transient 1-frame mouth/nose landmark dropouts while preserving
+     * anti-spoof, multi-face, extreme-blur, and extreme-darkness gates.
+     */
+    fun evaluateLiveCheckIn(
+        faces: List<FaceGeometryInput>,
+        signal: FrameSignalMetrics? = null
+    ): FaceQualityEvaluation {
+        val baseError = evaluateSharedGates(
+            faces = faces,
+            signal = signal,
+            centerXRange = 0.08f..0.92f,
+            centerYRange = 0.08f..0.92f,
+            minSideRatio = config.minCheckInSideRatio,
+            minMaxSideRatio = config.minCheckInMaxSideRatio,
+            minLuma = 18f,
+            maxLuma = 250f,
+            sharpnessThreshold = 2.6f
+        )
+        if (baseError != null) return baseError
+
+        val face = faces.first()
+
+        if (abs(face.yaw) > 26f) {
+            return FaceQualityEvaluation(
+                state = ScannerState.ALIGNING,
+                issue = QualityIssue.LOOK_STRAIGHT,
+                isAcceptable = false,
+                geometry = face
+            )
+        }
+
+        if (abs(face.pitch) > 24f) {
+            return FaceQualityEvaluation(
+                state = ScannerState.ALIGNING,
+                issue = QualityIssue.PITCH_HEAD,
+                isAcceptable = false,
+                geometry = face
+            )
+        }
+
+        if (abs(face.roll) > 22f) {
+            return FaceQualityEvaluation(
+                state = ScannerState.ALIGNING,
+                issue = QualityIssue.TILT_HEAD,
+                isAcceptable = false,
+                geometry = face
+            )
+        }
+
+        // Require at least eyes + one other landmark (avoids stalling when fast ML Kit briefly drops mouth)
+        val eyeCount = (if (face.hasLeftEye) 1 else 0) + (if (face.hasRightEye) 1 else 0)
+        if (eyeCount == 0 || face.visibleLandmarkCount < 2) {
+            return FaceQualityEvaluation(
+                state = ScannerState.ALIGNING,
+                issue = QualityIssue.OCCLUDED_LANDMARKS,
+                isAcceptable = false,
+                geometry = face
+            )
+        }
+
+        return FaceQualityEvaluation(
+            state = ScannerState.STABILIZING,
+            issue = QualityIssue.NONE,
+            isAcceptable = true,
+            geometry = face,
+            matchedPoseStep = EnrollmentPoseStep.FRONT
+        )
+    }
+
+    /**
      * Strict frontal-only quality evaluation for student biometric enrollment:
      * - centered in oval (`0.24..0.76` X, `0.20..0.80` Y)
      * - sharp (`>= enrollMinSharpnessScore`) and well-lit (`enrollMinLuma..enrollMaxLuma`)

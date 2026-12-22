@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Star
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,6 +90,8 @@ fun AbsenceSettingsScreen(
     onExportPdf: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAbsenceStrings.current
+    val x = LocalAbsenceExtraStrings.current
     var expandedKey by remember { mutableStateOf<String?>(null) }
     var showAddLevel by remember { mutableStateOf(false) }
     var editingSession by remember { mutableStateOf<SessionEntity?>(null) }
@@ -99,11 +103,84 @@ fun AbsenceSettingsScreen(
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // 0. Langue / اللغة (FR LTR / AR RTL)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = AbsColors.CardWhite,
+                    border = BorderStroke(1.dp, AbsColors.LavenderBorder),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(AbsColors.PurpleTint),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Language,
+                                contentDescription = x.settingsLangTitle,
+                                tint = AbsColors.PurplePrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = x.settingsLangTitle,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = AbsColors.TextPrimary
+                            )
+                            Text(
+                                text = x.settingsLangSubtitle,
+                                fontSize = 11.sp,
+                                color = AbsColors.TextSecondary
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("FR" to "FR", "AR" to "عربي").forEach { (code, label) ->
+                                val selected = settings.language.equals(code, ignoreCase = true)
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) AbsColors.PurplePrimary else AbsColors.PurpleTint,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .testTag("settings_lang_toggle_$code")
+                                        .clickable { onUpdateSettings { it.copy(language = code) } }
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (selected) Color.White else AbsColors.PurpleDark
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. Séances & Horaires
             item {
                 SettingsRowCard(
-                    title = "Séances & Horaires",
-                    subtitle = "Configurer les séances (${sessions.count { it.isEnabled }} actives)",
+                    title = x.settingsSessionsTitle,
+                    subtitle = String.format(s.locale, x.settingsSessionsSubtitleFmt, sessions.count { it.isEnabled }),
                     icon = Icons.Outlined.Schedule,
                     circleBg = AbsColors.BlueSoft,
                     iconTint = AbsColors.BluePrimary,
@@ -128,11 +205,11 @@ fun AbsenceSettingsScreen(
                         }
                     }
                     OutlinedButton(onClick = {
-                        editingSession = SessionEntity(code = "S${sessions.size + 1}", label = "Nouvelle séance", period = "MATIN", startMinutes = 11 * 60, endMinutes = 12 * 60, displayOrder = sessions.size + 1)
+                        editingSession = SessionEntity(code = "S${sessions.size + 1}", label = x.settingsNewSessionLabel, period = "MATIN", startMinutes = 11 * 60, endMinutes = 12 * 60, displayOrder = sessions.size + 1)
                     }) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Ajouter une séance")
+                        Text(x.settingsAddSessionBtn)
                     }
                 }
             }
@@ -140,8 +217,8 @@ fun AbsenceSettingsScreen(
             // 2. Notifications SMS
             item {
                 SettingsRowCard(
-                    title = "Notifications SMS",
-                    subtitle = "Mode, délai et modèles",
+                    title = x.settingsSmsTitle,
+                    subtitle = x.settingsSmsSubtitle,
                     icon = Icons.Rounded.NotificationsActive,
                     circleBg = AbsColors.PurpleTint,
                     iconTint = AbsColors.PurplePrimary,
@@ -149,19 +226,19 @@ fun AbsenceSettingsScreen(
                     onToggle = { expandedKey = if (expandedKey == "sms") null else "sms" }
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Délai auto SMS", fontSize = 13.sp, color = AbsColors.TextPrimary)
+                        Text(x.settingsSmsDelayLabel, fontSize = 13.sp, color = AbsColors.TextPrimary)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { onUpdateSettings { it.copy(smsAutoDelayMinutes = (it.smsAutoDelayMinutes - 5).coerceAtLeast(5)) } }) { Text("−") }
-                            Text("${settings.smsAutoDelayMinutes} min", fontWeight = FontWeight.Bold, color = AbsColors.PurplePrimary)
+                            Text(String.format(s.locale, x.settingsMinutesFmt, settings.smsAutoDelayMinutes), fontWeight = FontWeight.Bold, color = AbsColors.PurplePrimary)
                             TextButton(onClick = { onUpdateSettings { it.copy(smsAutoDelayMinutes = (it.smsAutoDelayMinutes + 5).coerceAtMost(120)) } }) { Text("+") }
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Inclure les retards", fontSize = 13.sp, color = AbsColors.TextPrimary)
+                        Text(x.settingsSmsIncludeLate, fontSize = 13.sp, color = AbsColors.TextPrimary)
                         Switch(checked = settings.smsIncludeLateNotifications, onCheckedChange = { v -> onUpdateSettings { it.copy(smsIncludeLateNotifications = v) } })
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Confirmer avant envoi", fontSize = 13.sp, color = AbsColors.TextPrimary)
+                        Text(x.settingsSmsConfirmBefore, fontSize = 13.sp, color = AbsColors.TextPrimary)
                         Switch(checked = settings.smsConfirmBeforeSend, onCheckedChange = { v -> onUpdateSettings { it.copy(smsConfirmBeforeSend = v) } })
                     }
                 }
@@ -170,8 +247,8 @@ fun AbsenceSettingsScreen(
             // 3. Gestion des Classes
             item {
                 SettingsRowCard(
-                    title = "Gestion des Classes",
-                    subtitle = "Niveaux et classes (${classes.size} partagées)",
+                    title = x.settingsClassesTitle,
+                    subtitle = String.format(s.locale, x.settingsClassesSubtitleFmt, classes.size),
                     icon = Icons.Rounded.School,
                     circleBg = AbsColors.PurpleTint,
                     iconTint = AbsColors.PurpleDark,
@@ -185,14 +262,14 @@ fun AbsenceSettingsScreen(
                                 Text(lvl.label, fontSize = 11.sp, color = AbsColors.TextSecondary)
                             }
                             IconButton(onClick = { onDeleteLevel(lvl) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Supprimer", tint = AbsColors.RedDark)
+                                Icon(Icons.Rounded.Delete, contentDescription = x.deleteDesc, tint = AbsColors.RedDark)
                             }
                         }
                     }
                     OutlinedButton(onClick = { showAddLevel = true }) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Ajouter un niveau")
+                        Text(x.settingsAddLevelBtn)
                     }
                 }
             }
@@ -200,8 +277,8 @@ fun AbsenceSettingsScreen(
             // 4. Règles de Retard
             item {
                 SettingsRowCard(
-                    title = "Règles de Retard",
-                    subtitle = "Tolérance et gestion (${settings.lateToleranceMinutes} min)",
+                    title = x.settingsLateTitle,
+                    subtitle = String.format(s.locale, x.settingsLateSubtitleFmt, settings.lateToleranceMinutes),
                     icon = Icons.Rounded.Star,
                     circleBg = AbsColors.TealSoft,
                     iconTint = AbsColors.TealDark,
@@ -209,10 +286,10 @@ fun AbsenceSettingsScreen(
                     onToggle = { expandedKey = if (expandedKey == "late") null else "late" }
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Tolérance avant retard", fontSize = 13.sp, color = AbsColors.TextPrimary)
+                        Text(x.settingsLateToleranceLabel, fontSize = 13.sp, color = AbsColors.TextPrimary)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { onUpdateSettings { it.copy(lateToleranceMinutes = (it.lateToleranceMinutes - 1).coerceAtLeast(0)) } }) { Text("−") }
-                            Text("${settings.lateToleranceMinutes} min", fontWeight = FontWeight.Bold, color = AbsColors.TealDark)
+                            Text(String.format(s.locale, x.settingsMinutesFmt, settings.lateToleranceMinutes), fontWeight = FontWeight.Bold, color = AbsColors.TealDark)
                             TextButton(onClick = { onUpdateSettings { it.copy(lateToleranceMinutes = (it.lateToleranceMinutes + 1).coerceAtMost(30)) } }) { Text("+") }
                         }
                     }
@@ -222,8 +299,8 @@ fun AbsenceSettingsScreen(
             // 5. Utilisateurs
             item {
                 SettingsRowCard(
-                    title = "Utilisateurs",
-                    subtitle = "Droits et permissions (${currentUser.displayName})",
+                    title = x.settingsUsersTitle,
+                    subtitle = String.format(s.locale, x.settingsUsersSubtitleFmt, currentUser.displayName),
                     icon = Icons.Rounded.Groups,
                     circleBg = AbsColors.PurpleTint,
                     iconTint = AbsColors.PurplePrimary,
@@ -235,12 +312,16 @@ fun AbsenceSettingsScreen(
                         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(user.displayName, fontWeight = FontWeight.Bold, color = AbsColors.TextPrimary, fontSize = 13.sp)
-                                Text("${user.role} • Stats:${if (user.canViewDirectorStats) "Oui" else "Non"}", fontSize = 11.sp, color = AbsColors.TextSecondary)
+                                Text(
+                                    text = String.format(s.locale, x.settingsUserMetaFmt, x.localizedRole(user.role), if (user.canViewDirectorStats) x.yesLabel else x.noLabel),
+                                    fontSize = 11.sp,
+                                    color = AbsColors.TextSecondary
+                                )
                             }
-                            if (!active) TextButton(onClick = { onSwitchUser(user) }) { Text("Activer") }
+                            if (!active) TextButton(onClick = { onSwitchUser(user) }) { Text(x.settingsActivateBtn) }
                             if (user.id != 1) {
                                 IconButton(onClick = { onDeleteUser(user) }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Supprimer", tint = AbsColors.RedDark)
+                                    Icon(Icons.Rounded.Delete, contentDescription = x.deleteDesc, tint = AbsColors.RedDark)
                                 }
                             }
                         }
@@ -248,7 +329,7 @@ fun AbsenceSettingsScreen(
                     OutlinedButton(onClick = { showAddUser = true }) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Ajouter un utilisateur")
+                        Text(x.settingsAddUserBtn)
                     }
                 }
             }
@@ -256,8 +337,8 @@ fun AbsenceSettingsScreen(
             // 6. Sauvegarde & Export
             item {
                 SettingsRowCard(
-                    title = "Sauvegarde & Export",
-                    subtitle = "Exporter vos données (CSV / PDF)",
+                    title = x.settingsExportTitle,
+                    subtitle = x.settingsExportSubtitle,
                     icon = Icons.Outlined.FileDownload,
                     circleBg = AbsColors.BlueSoft,
                     iconTint = AbsColors.PurplePrimary,
@@ -269,9 +350,9 @@ fun AbsenceSettingsScreen(
                             onClick = onExportPdf,
                             colors = ButtonDefaults.buttonColors(containerColor = AbsColors.PurplePrimary),
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        ) { Text("Rapport PDF") }
+                        ) { Text(x.statsExportPdfBtn) }
                         OutlinedButton(onClick = onExportCsv, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                            Text("Export CSV")
+                            Text(x.statsExportCsvBtn)
                         }
                     }
                 }
@@ -287,60 +368,34 @@ fun AbsenceSettingsScreen(
         var label by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddLevel = false },
-            title = { Text("Ajouter un niveau") },
+            title = { Text(x.settingsAddLevelTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Code (ex: 4AM)") })
-                    OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Libellé") })
+                    OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text(x.settingsCodeHint) })
+                    OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text(x.settingsLabelField) })
                 }
             },
             confirmButton = {
-                Button(onClick = { onSaveLevel(LevelEntity(code = code.trim().uppercase(), label = label.trim().ifBlank { code.trim() }, displayOrder = levels.size + 1)); showAddLevel = false }, enabled = code.isNotBlank()) { Text("Ajouter") }
+                Button(onClick = { onSaveLevel(LevelEntity(code = code.trim().uppercase(), label = label.trim().ifBlank { code.trim() }, displayOrder = levels.size + 1)); showAddLevel = false }, enabled = code.isNotBlank()) { Text(x.settingsAddBtn) }
             },
-            dismissButton = { TextButton(onClick = { showAddLevel = false }) { Text("Annuler") } }
+            dismissButton = { TextButton(onClick = { showAddLevel = false }) { Text(s.cancel) } }
         )
     }
 
     editingSession?.let { ses ->
-        var code by remember { mutableStateOf(ses.code) }
-        var label by remember { mutableStateOf(ses.label) }
-        var startH by remember { mutableIntStateOf(ses.startMinutes / 60) }
-        var endH by remember { mutableIntStateOf(ses.endMinutes / 60) }
-        AlertDialog(
-            onDismissRequest = { editingSession = null },
-            title = { Text("Configurer la séance") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("Code") }, singleLine = true)
-                    OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Libellé") }, singleLine = true)
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Début : %02d:00".format(startH))
-                        Row {
-                            TextButton(onClick = { startH = (startH + 23) % 24 }) { Text("−1h") }
-                            TextButton(onClick = { startH = (startH + 1) % 24 }) { Text("+1h") }
-                        }
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Fin : %02d:00".format(endH))
-                        Row {
-                            TextButton(onClick = { endH = (endH + 23) % 24 }) { Text("−1h") }
-                            TextButton(onClick = { endH = (endH + 1) % 24 }) { Text("+1h") }
-                        }
-                    }
-                }
+        SessionEditorDialog(
+            session = ses,
+            onDismiss = { editingSession = null },
+            onSave = { updated ->
+                onSaveSession(updated)
+                editingSession = null
             },
-            confirmButton = {
-                Button(onClick = {
-                    onSaveSession(ses.copy(code = code.trim(), label = label.trim(), period = if (startH < 12) "MATIN" else "APRES_MIDI", startMinutes = startH * 60, endMinutes = endH * 60))
+            onDelete = if (ses.id != 0) {
+                {
+                    onDeleteSession(ses)
                     editingSession = null
-                }) { Text("Enregistrer") }
-            },
-            dismissButton = {
-                Row {
-                    if (ses.id != 0) TextButton(onClick = { onDeleteSession(ses); editingSession = null }) { Text("Supprimer", color = AbsColors.RedDark) }
-                    TextButton(onClick = { editingSession = null }) { Text("Annuler") }
                 }
-            }
+            } else null
         )
     }
 
@@ -351,14 +406,14 @@ fun AbsenceSettingsScreen(
         var canStats by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showAddUser = false },
-            title = { Text("Nouvel utilisateur") },
+            title = { Text(x.settingsNewUserTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = displayName, onValueChange = { displayName = it }, label = { Text("Nom affiché") }, singleLine = true)
-                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text("Identifiant") }, singleLine = true)
+                    OutlinedTextField(value = displayName, onValueChange = { displayName = it }, label = { Text(x.settingsDisplayNameField) }, singleLine = true)
+                    OutlinedTextField(value = username, onValueChange = { username = it }, label = { Text(x.settingsUsernameField) }, singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = role == UserRole.SURVEILLANT, onClick = { role = UserRole.SURVEILLANT }, label = { Text("Surveillant") })
-                        FilterChip(selected = role == UserRole.DIRECTEUR, onClick = { role = UserRole.DIRECTEUR; canStats = true }, label = { Text("Directeur") })
+                        FilterChip(selected = role == UserRole.SURVEILLANT, onClick = { role = UserRole.SURVEILLANT }, label = { Text(x.roleSupervisor) })
+                        FilterChip(selected = role == UserRole.DIRECTEUR, onClick = { role = UserRole.DIRECTEUR; canStats = true }, label = { Text(x.roleDirector) })
                     }
                 }
             },
@@ -369,9 +424,9 @@ fun AbsenceSettingsScreen(
                         showAddUser = false
                     },
                     enabled = displayName.isNotBlank()
-                ) { Text("Créer") }
+                ) { Text(x.settingsCreateBtn) }
             },
-            dismissButton = { TextButton(onClick = { showAddUser = false }) { Text("Annuler") } }
+            dismissButton = { TextButton(onClick = { showAddUser = false }) { Text(s.cancel) } }
         )
     }
 }

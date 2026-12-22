@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.absence.AbsenceAnalytics
 import com.example.absence.AbsenceDashboardKpis
+import com.example.absence.AtRiskStudentItem
 import com.example.absence.ClassCallCardUi
 import com.example.absence.LevelSummaryStats
 import com.example.absence.TrendDayPoint
@@ -87,6 +88,7 @@ fun AbsenceDashboardScreen(
     trendPoints: List<TrendDayPoint>,
     levelSummaries: List<LevelSummaryStats>,
     classCards: List<ClassCallCardUi>,
+    atRiskStudents: List<AtRiskStudentItem> = emptyList(),
     onChangePeriod: (AbsencePeriodFilter) -> Unit,
     onChangeLevelFilter: (String?) -> Unit,
     onChangeClassFilter: (String?) -> Unit,
@@ -97,16 +99,15 @@ fun AbsenceDashboardScreen(
     onQuickOpenLate: () -> Unit,
     onQuickOpenSms: () -> Unit,
     onQuickOpenStats: () -> Unit = onQuickOpenLate,
-    onQuickOpenSettings: () -> Unit = onQuickOpenSms
+    onQuickOpenSettings: () -> Unit = onQuickOpenSms,
+    onOpenStudent: (Int) -> Unit = {}
 ) {
+    val s = LocalAbsenceStrings.current
     var showFilters by remember { mutableStateOf(false) }
     var showCharts by remember { mutableStateOf(false) }
 
-    val formattedDayLabel = remember(selectedDateKey) {
-        runCatching {
-            val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDateKey)!!
-            SimpleDateFormat("EEE d MMM yyyy", Locale.FRANCE).format(d).replaceFirstChar { it.uppercase() }
-        }.getOrDefault(AbsenceAnalytics.formatDateFrench(selectedDateKey))
+    val formattedDayLabel = remember(selectedDateKey, s.languageCode) {
+        s.formatShortDay(selectedDateKey)
     }
     val totalClasses = (kpis.completedCallsCount + kpis.pendingCallsCount).coerceAtLeast(classes.size)
     val topAbsentClasses = remember(classCards) {
@@ -127,53 +128,55 @@ fun AbsenceDashboardScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Soft lavender date selector pill matching mockup
+                // Crisp white single-line pill date selector matching mockup
                 item {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = AbsColors.LavenderSurface,
+                        shape = RoundedCornerShape(50),
+                        color = AbsColors.CardWhite,
                         border = BorderStroke(1.dp, AbsColors.LavenderBorder),
+                        shadowElevation = 4.dp,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(50))
                             .clickable { showFilters = !showFilters }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             IconButton(onClick = onPreviousDay) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Jour précédent", tint = AbsColors.PurpleDark)
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.prevDay, tint = AbsColors.PurpleDark)
                             }
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(AbsColors.PurpleBright.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = AbsColors.PurplePrimary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(AbsColors.PurpleSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = AbsColors.PurplePrimary,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
                                 Text(
-                                    text = if (selectedDateKey == AbsenceAnalytics.currentDateKey()) "Aujourd'hui" else periodFilter.label,
-                                    fontSize = 15.sp,
+                                    text = s.formatDateKey(selectedDateKey),
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = AbsColors.TextPrimary
-                                )
-                                Text(
-                                    text = formattedDayLabel,
-                                    fontSize = 12.sp,
-                                    color = AbsColors.TextSecondary
+                                    color = AbsColors.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             IconButton(onClick = onNextDay) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Jour suivant", tint = AbsColors.PurpleDark)
+                                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = s.nextDay, tint = AbsColors.PurpleDark)
                             }
                         }
                     }
@@ -191,7 +194,7 @@ fun AbsenceDashboardScreen(
                                     FilterChip(
                                         selected = periodFilter == pf,
                                         onClick = { onChangePeriod(pf) },
-                                        label = { Text(pf.label) },
+                                        label = { Text(pf.localizedLabel(s.isArabic)) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = AbsColors.PurplePrimary,
                                             selectedLabelColor = Color.White
@@ -206,7 +209,7 @@ fun AbsenceDashboardScreen(
                                 FilterChip(
                                     selected = levelFilter == null,
                                     onClick = { onChangeLevelFilter(null) },
-                                    label = { Text("Tous niveaux") }
+                                    label = { Text(s.allLevels) }
                                 )
                                 levels.forEach { lvl ->
                                     FilterChip(
@@ -227,7 +230,7 @@ fun AbsenceDashboardScreen(
                                     FilterChip(
                                         selected = classFilter == null,
                                         onClick = { onChangeClassFilter(null) },
-                                        label = { Text("Toutes classes") }
+                                        label = { Text(s.allClasses) }
                                     )
                                     filteredClasses.forEach { cls ->
                                         FilterChip(
@@ -242,7 +245,7 @@ fun AbsenceDashboardScreen(
                     }
                 }
 
-                // Exact 3x2 Vibrant Solid KPI Tiles (matching screenshot)
+                // Exact 3x2 Vibrant Solid KPI Tiles matching reference mockup
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
@@ -251,26 +254,32 @@ fun AbsenceDashboardScreen(
                         ) {
                             SolidKpiTile(
                                 value = "${kpis.totalStudents}",
-                                label = "Élèves",
+                                label = s.kpiStudents,
                                 subLabel = null,
                                 icon = Icons.Rounded.Groups,
-                                gradient = Brush.verticalGradient(listOf(Color(0xFF2196F3), AbsColors.BlueDark)),
+                                gradient = Brush.verticalGradient(listOf(Color(0xFFFFB23F), Color(0xFFF27B08))),
+                                useWhiteCircleBadge = false,
+                                iconTint = Color.White,
                                 modifier = Modifier.weight(1f)
                             )
                             SolidKpiTile(
                                 value = "${kpis.presentCount}",
-                                label = "Présents",
-                                subLabel = "(${kpis.attendanceRatePercent}%)",
+                                label = s.kpiPresent,
+                                subLabel = if (kpis.attendanceRatePercent > 0) "(${kpis.attendanceRatePercent}%)" else null,
                                 icon = Icons.Rounded.CheckCircle,
-                                gradient = Brush.verticalGradient(listOf(Color(0xFF22C55E), AbsColors.GreenDark)),
+                                gradient = Brush.verticalGradient(listOf(Color(0xFF4AD35B), Color(0xFF169D3F))),
+                                useWhiteCircleBadge = true,
+                                iconTint = Color(0xFF1FA643),
                                 modifier = Modifier.weight(1f)
                             )
                             SolidKpiTile(
                                 value = "${kpis.absentCount}",
-                                label = "Absents",
+                                label = s.kpiAbsent,
                                 subLabel = null,
                                 icon = Icons.Rounded.Close,
-                                gradient = Brush.verticalGradient(listOf(Color(0xFFEF5350), AbsColors.RedDark)),
+                                gradient = Brush.verticalGradient(listOf(Color(0xFFFF595E), Color(0xFFDF2935))),
+                                useWhiteCircleBadge = true,
+                                iconTint = Color(0xFFDF2935),
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -279,28 +288,34 @@ fun AbsenceDashboardScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             SolidKpiTile(
-                                value = "${kpis.lateCount}",
-                                label = "Retards",
+                                value = "${kpis.justifiedCount}",
+                                label = s.kpiJustified,
                                 subLabel = null,
                                 icon = Icons.Outlined.Schedule,
-                                gradient = Brush.verticalGradient(listOf(Color(0xFFFFA726), AbsColors.OrangeDark)),
+                                gradient = Brush.verticalGradient(listOf(Color(0xFFCDE128), Color(0xFF81B61A))),
+                                useWhiteCircleBadge = false,
+                                iconTint = Color.White,
+                                modifier = Modifier.weight(1f)
+                            )
+                            SolidKpiTile(
+                                value = "${kpis.lateCount}",
+                                label = s.kpiLate,
+                                subLabel = null,
+                                icon = Icons.Rounded.Groups,
+                                gradient = Brush.verticalGradient(listOf(Color(0xFF2ED4DC), Color(0xFF0A93AC))),
+                                useWhiteCircleBadge = false,
+                                iconTint = Color.White,
                                 onClick = onQuickOpenLate,
                                 modifier = Modifier.weight(1f)
                             )
                             SolidKpiTile(
-                                value = "${kpis.justifiedCount}",
-                                label = "Justifiés",
-                                subLabel = null,
-                                icon = Icons.Rounded.Shield,
-                                gradient = Brush.verticalGradient(listOf(Color(0xFF26C6DA), AbsColors.TealDark)),
-                                modifier = Modifier.weight(1f)
-                            )
-                            SolidKpiTile(
                                 value = "${kpis.completedCallsCount}/$totalClasses",
-                                label = "Classes OK",
+                                label = s.kpiClassesOk,
                                 subLabel = null,
                                 icon = Icons.Rounded.School,
-                                gradient = Brush.verticalGradient(listOf(AbsColors.PurpleBright, AbsColors.PurpleDark)),
+                                gradient = Brush.verticalGradient(listOf(Color(0xFF8E55FF), Color(0xFF5323CC))),
+                                useWhiteCircleBadge = false,
+                                iconTint = Color.White,
                                 onClick = onQuickOpenRollCall,
                                 modifier = Modifier.weight(1f)
                             )
@@ -332,12 +347,103 @@ fun AbsenceDashboardScreen(
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Text(
-                                    text = "${kpis.pendingCallsCount} classe(s) n'ont pas encore fait l'appel",
+                                    text = String.format(s.locale, s.pendingCallsAlert, kpis.pendingCallsCount),
                                     color = AbsColors.RedDark,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.weight(1f)
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Automatic repeated-absence alerts card
+                if (atRiskStudents.isNotEmpty()) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = AbsColors.OrangeSoft,
+                            border = BorderStroke(1.dp, AbsColors.OrangeSolid.copy(alpha = 0.38f)),
+                            modifier = Modifier.fillMaxWidth().testTag("dashboard_repeat_alerts_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(AbsColors.OrangeSolid),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Warning,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = s.repeatAlertsTitle,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 14.sp,
+                                            color = AbsColors.TextPrimary
+                                        )
+                                        Text(
+                                            text = String.format(s.locale, s.repeatAlertsSubtitle, atRiskStudents.size),
+                                            fontSize = 11.sp,
+                                            color = AbsColors.OrangeDark,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                atRiskStudents.take(4).forEach { alert ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = AbsColors.CardWhite,
+                                        border = BorderStroke(1.dp, AbsColors.OrangeSolid.copy(alpha = 0.25f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { onOpenStudent(alert.student.id) }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${alert.student.displayFullName} (${alert.student.className})",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp,
+                                                    color = AbsColors.TextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = alert.reason,
+                                                    fontSize = 11.sp,
+                                                    color = AbsColors.RedDark,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                            Text(
+                                                text = s.repeatAlertViewStudent,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = AbsColors.PurplePrimary
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -372,7 +478,7 @@ fun AbsenceDashboardScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text(
-                                        text = "Vue d'ensemble",
+                                        text = s.overviewTitle,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = AbsColors.TextPrimary
@@ -381,7 +487,7 @@ fun AbsenceDashboardScreen(
                                 IconButton(onClick = { showCharts = !showCharts }) {
                                     Icon(
                                         imageVector = if (showCharts) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                        contentDescription = "Détails graphiques",
+                                        contentDescription = s.chartDetailsDesc,
                                         tint = AbsColors.PurplePrimary
                                     )
                                 }
@@ -389,11 +495,11 @@ fun AbsenceDashboardScreen(
 
                             DonutBreakdownChart(
                                 slices = listOf(
-                                    Triple("Présents", kpis.presentCount, AbsColors.GreenSolid),
-                                    Triple("Absents", kpis.absentCount, AbsColors.RedSolid),
-                                    Triple("Retards", kpis.lateCount, AbsColors.OrangeSolid)
+                                    Triple(s.kpiPresent, kpis.presentCount, AbsColors.GreenSolid),
+                                    Triple(s.kpiAbsent, kpis.absentCount, AbsColors.RedSolid),
+                                    Triple(s.kpiLate, kpis.lateCount, AbsColors.OrangeSolid)
                                 ),
-                                centerLabel = "Présence",
+                                centerLabel = s.attendanceCenterLabel,
                                 centerValue = "${kpis.attendanceRatePercent}%"
                             )
 
@@ -403,7 +509,7 @@ fun AbsenceDashboardScreen(
                                     verticalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
                                     Text(
-                                        text = "Évolution des absences (7 derniers jours)",
+                                        text = s.absencesTrend7Days,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
                                         color = AbsColors.TextPrimary
@@ -414,7 +520,7 @@ fun AbsenceDashboardScreen(
                                         barColor = AbsColors.RedSolid
                                     )
                                     Text(
-                                        text = "Évolution des retards",
+                                        text = s.lateTrendTitle,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
                                         color = AbsColors.TextPrimary
@@ -437,7 +543,7 @@ fun AbsenceDashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         DashboardBottomTile(
-                            label = "Faire l'appel",
+                            label = s.actionRollCall,
                             icon = Icons.Rounded.EventAvailable,
                             tint = AbsColors.PurplePrimary,
                             testTag = "dash_go_call",
@@ -445,7 +551,7 @@ fun AbsenceDashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         DashboardBottomTile(
-                            label = "Statistiques",
+                            label = s.actionStats,
                             icon = Icons.Rounded.BarChart,
                             tint = AbsColors.BluePrimary,
                             testTag = "dash_go_stats",
@@ -453,7 +559,7 @@ fun AbsenceDashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         DashboardBottomTile(
-                            label = "Paramètres",
+                            label = s.actionSettings,
                             icon = Icons.Rounded.Settings,
                             tint = AbsColors.GrayDark,
                             testTag = "dash_go_settings",
@@ -477,7 +583,7 @@ fun AbsenceDashboardScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Classes avec le plus d'absences",
+                                    text = s.topAbsentClasses,
                                     fontWeight = FontWeight.Bold,
                                     color = AbsColors.TextPrimary,
                                     fontSize = 14.sp
@@ -494,7 +600,7 @@ fun AbsenceDashboardScreen(
                                             color = AbsColors.TextPrimary
                                         )
                                         Text(
-                                            text = "${card.absentCount} absent(s)",
+                                            text = String.format(s.locale, s.absentUnit, card.absentCount),
                                             color = AbsColors.RedDark,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp
@@ -509,7 +615,7 @@ fun AbsenceDashboardScreen(
                 item {
                     if (dateRange.first != dateRange.second) {
                         Text(
-                            text = "Période : ${AbsenceAnalytics.formatDateFrench(dateRange.first)} – ${AbsenceAnalytics.formatDateFrench(dateRange.second)} • Non renseignés exclus des taux.",
+                            text = String.format(s.locale, s.periodExcludedNote, s.formatDateKey(dateRange.first), s.formatDateKey(dateRange.second)),
                             fontSize = 11.sp,
                             color = AbsColors.TextSecondary,
                             textAlign = TextAlign.Center,
@@ -530,41 +636,60 @@ private fun SolidKpiTile(
     subLabel: String?,
     icon: ImageVector,
     gradient: Brush,
+    useWhiteCircleBadge: Boolean = false,
+    iconTint: Color = Color.White,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = Color.Transparent,
-        shadowElevation = 4.dp,
+        shadowElevation = 5.dp,
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .let { if (onClick != null) it.clickable(onClick = onClick) else it }
     ) {
         Column(
             modifier = Modifier
                 .background(gradient)
-                .padding(horizontal = 8.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = Color.White,
-                modifier = Modifier.size(22.dp)
-            )
+            if (useWhiteCircleBadge) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = iconTint,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
             Text(
                 text = value,
                 color = Color.White,
-                fontSize = 22.sp,
+                fontSize = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1
             )
             Text(
                 text = label,
-                color = Color.White.copy(alpha = 0.95f),
-                fontSize = 11.sp,
+                color = Color.White.copy(alpha = 0.96f),
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -572,8 +697,8 @@ private fun SolidKpiTile(
             if (subLabel != null) {
                 Text(
                     text = subLabel,
-                    color = Color.White.copy(alpha = 0.85f),
-                    fontSize = 9.sp,
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
@@ -593,8 +718,9 @@ private fun DashboardBottomTile(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = AbsColors.LavenderSurface,
-        border = BorderStroke(1.dp, AbsColors.LavenderBorder),
+        color = AbsColors.CardWhite,
+        border = BorderStroke(1.dp, AbsColors.LavenderBorder.copy(alpha = 0.85f)),
+        shadowElevation = 4.dp,
         modifier = modifier
             .heightIn(min = 78.dp)
             .clip(RoundedCornerShape(18.dp))
@@ -610,14 +736,14 @@ private fun DashboardBottomTile(
                 imageVector = icon,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(25.dp)
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = label,
                 color = AbsColors.TextPrimary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

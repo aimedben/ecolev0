@@ -61,14 +61,29 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.AddAPhoto
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import com.example.absence.AbsenceAnalytics
+import com.example.data.local.JustificationPhotoStorage
 import com.example.data.local.entity.SchoolClassEntity
 import com.example.data.local.entity.StudentEntity
+import com.example.data.local.entity.absence.AbsenceJustificationEntity
 import com.example.data.local.entity.absence.AbsenceRecordEntity
 import com.example.data.local.entity.absence.AbsenceStatus
 import com.example.data.local.entity.absence.LateRecordEntity
 import com.example.data.local.entity.absence.SessionEntity
 import com.example.ui.components.StudentAvatar
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -80,11 +95,16 @@ fun StudentDetailAgendaScreen(
     sessions: List<SessionEntity>,
     allRecords: List<AbsenceRecordEntity>,
     allLateRecords: List<LateRecordEntity>,
+    allJustifications: List<AbsenceJustificationEntity> = emptyList(),
     onBack: () -> Unit,
     onUpdateParentContact: (phone: String, name: String) -> Unit,
     onJustifyRecord: (record: AbsenceRecordEntity, reason: String, docRef: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAbsenceStrings.current
+    val x = LocalAbsenceExtraStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val todayCal = remember { Calendar.getInstance() }
     var displayedYear by remember { mutableIntStateOf(todayCal.get(Calendar.YEAR)) }
     var displayedMonth by remember { mutableIntStateOf(todayCal.get(Calendar.MONTH)) }
@@ -93,6 +113,7 @@ fun StudentDetailAgendaScreen(
     var activeSubTab by remember { mutableIntStateOf(0) } // 0 = Agenda, 1 = Historique
     var showPhoneDialog by remember { mutableStateOf(false) }
     var justifyingRecord by remember { mutableStateOf<AbsenceRecordEntity?>(null) }
+    var previewPhotoPath by remember { mutableStateOf<String?>(null) }
 
     val studentRecords = remember(allRecords, student.id) {
         allRecords.filter { it.studentId == student.id }.sortedByDescending { "${it.dateKey}|${it.sessionId}" }
@@ -100,14 +121,17 @@ fun StudentDetailAgendaScreen(
     val studentLates = remember(allLateRecords, student.id) {
         allLateRecords.filter { it.studentId == student.id }.sortedByDescending { "${it.dateKey}|${it.sessionId}" }
     }
+    val justificationByRecordId = remember(allJustifications, student.id) {
+        allJustifications.filter { it.studentId == student.id }.associateBy { it.recordId }
+    }
     val summary = remember(student, studentRecords, studentLates) {
         AbsenceAnalytics.computeStudentSummary(student, studentRecords, studentLates)
     }
     val recordsByDate = remember(studentRecords) { studentRecords.groupBy { it.dateKey } }
     val sessionById = remember(sessions) { sessions.associateBy { it.id } }
-    val monthLabel = remember(displayedYear, displayedMonth) {
+    val monthLabel = remember(displayedYear, displayedMonth, s.languageCode) {
         val cal = Calendar.getInstance().apply { set(displayedYear, displayedMonth, 1) }
-        SimpleDateFormat("MMMM yyyy", Locale.FRANCE).format(cal.time).replaceFirstChar { it.uppercase() }
+        SimpleDateFormat("MMMM yyyy", s.locale).format(cal.time).replaceFirstChar { it.uppercase() }
     }
     val monthDays = remember(displayedYear, displayedMonth) {
         val cal = Calendar.getInstance().apply { set(displayedYear, displayedMonth, 1) }
@@ -121,19 +145,16 @@ fun StudentDetailAgendaScreen(
     val selectedDayRecords = remember(recordsByDate, selectedDateKey) {
         recordsByDate[selectedDateKey].orEmpty().sortedBy { it.sessionId }
     }
-    val selectedDayFormatted = remember(selectedDateKey) {
-        runCatching {
-            val d = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(selectedDateKey)!!
-            SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE).format(d).replaceFirstChar { it.uppercase() }
-        }.getOrDefault(AbsenceAnalytics.formatDateFrench(selectedDateKey))
+    val selectedDayFormatted = remember(selectedDateKey, s.languageCode) {
+        s.formatLongDay(selectedDateKey)
     }
 
     Column(modifier = modifier.fillMaxSize().background(AbsColors.LavenderBg)) {
         AbsTopBar(
-            title = if (showDetailDayMode) "Agenda Détail" else "Fiche Élève",
+            title = if (showDetailDayMode) s.agendaDetailTitle else s.studentDetailTitle,
             onBack = { if (showDetailDayMode) showDetailDayMode = false else onBack() },
             rightIcon = if (showDetailDayMode) Icons.Rounded.CalendarMonth else Icons.Rounded.Edit,
-            rightContentDescription = if (showDetailDayMode) "Calendrier" else "Modifier parent",
+            rightContentDescription = if (showDetailDayMode) s.calendarDesc else s.editParentDesc,
             onRightClick = { if (showDetailDayMode) showDetailDayMode = false else showPhoneDialog = true }
         )
 
@@ -164,7 +185,7 @@ fun StudentDetailAgendaScreen(
                             )
                             Surface(shape = RoundedCornerShape(50), color = AbsColors.PurpleTint) {
                                 Text(
-                                    text = "1 journée",
+                                    text = s.oneDayBadge,
                                     color = AbsColors.PurplePrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -184,7 +205,7 @@ fun StudentDetailAgendaScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Aucun appel enregistré pour cette journée.",
+                                text = s.noCallsForDay,
                                 color = AbsColors.TextSecondary,
                                 modifier = Modifier.padding(18.dp)
                             )
@@ -193,12 +214,14 @@ fun StudentDetailAgendaScreen(
                 } else {
                     items(selectedDayRecords, key = { "det_${it.id}" }) { rec ->
                         val ses = sessionById[rec.sessionId]
+                        val justif = justificationByRecordId[rec.id]
+                        val hasPhoto = justif != null && JustificationPhotoStorage.isLocalPhotoPath(justif.documentRef)
                         val (fg, statusIcon, statusLabel) = when (rec.status) {
-                            AbsenceStatus.PRESENT -> Triple(AbsColors.GreenSolid, Icons.Rounded.CheckCircle, "Présent")
-                            AbsenceStatus.ABSENT -> Triple(AbsColors.RedSolid, Icons.Rounded.Close, "Absent")
-                            AbsenceStatus.LATE -> Triple(AbsColors.OrangeSolid, Icons.Outlined.Schedule, "Retard")
-                            AbsenceStatus.JUSTIFIED -> Triple(AbsColors.BluePrimary, Icons.Rounded.CheckCircle, "Justifié")
-                            else -> Triple(AbsColors.GraySolid, Icons.Outlined.Schedule, "Non renseigné")
+                            AbsenceStatus.PRESENT -> Triple(AbsColors.GreenSolid, Icons.Rounded.CheckCircle, s.statusPresent)
+                            AbsenceStatus.ABSENT -> Triple(AbsColors.RedSolid, Icons.Rounded.Close, s.statusAbsent)
+                            AbsenceStatus.LATE -> Triple(AbsColors.OrangeSolid, Icons.Outlined.Schedule, s.statusLate)
+                            AbsenceStatus.JUSTIFIED -> Triple(AbsColors.BluePrimary, Icons.Rounded.CheckCircle, s.statusJustified)
+                            else -> Triple(AbsColors.GraySolid, Icons.Outlined.Schedule, s.statusUnspecified)
                         }
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -208,41 +231,80 @@ fun StudentDetailAgendaScreen(
                                 .fillMaxWidth()
                                 .clickable(enabled = rec.status == AbsenceStatus.ABSENT) { justifyingRecord = rec }
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(Icons.Outlined.Schedule, contentDescription = null, tint = AbsColors.PurpleDeep, modifier = Modifier.size(22.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = ses?.timeRangeFormatted ?: "Séance ${rec.sessionId}",
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 14.sp,
-                                        color = AbsColors.TextPrimary
-                                    )
-                                    Text(
-                                        text = if (rec.observation.isNotBlank()) "$statusLabel (${rec.observation})" else statusLabel,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = fg
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(fg),
-                                    contentAlignment = Alignment.Center
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    Icon(statusIcon, contentDescription = statusLabel, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Outlined.Schedule, contentDescription = null, tint = AbsColors.PurpleDeep, modifier = Modifier.size(22.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = ses?.timeRangeFormatted ?: "${x.sessionPrefix} ${rec.sessionId}",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 14.sp,
+                                            color = AbsColors.TextPrimary
+                                        )
+                                        Text(
+                                            text = if (rec.observation.isNotBlank()) "$statusLabel (${rec.observation})" else statusLabel,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = fg
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(fg),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(statusIcon, contentDescription = statusLabel, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                                if (hasPhoto && justif != null) {
+                                    val thumbBmp = remember(justif.documentRef) {
+                                        JustificationPhotoStorage.loadBitmap(justif.documentRef)?.asImageBitmap()
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = AbsColors.BlueSoft,
+                                        border = BorderStroke(1.dp, AbsColors.BluePrimary.copy(alpha = 0.28f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable { previewPhotoPath = justif.documentRef }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            if (thumbBmp != null) {
+                                                Image(
+                                                    bitmap = thumbBmp,
+                                                    contentDescription = s.justifyPhotoAttached,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp))
+                                                )
+                                            } else {
+                                                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = AbsColors.BluePrimary)
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(s.justifyPhotoAttached, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AbsColors.BlueDark)
+                                                if (justif.reason.isNotBlank()) {
+                                                    Text(justif.reason, fontSize = 11.sp, color = AbsColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                            Icon(Icons.Rounded.PhotoCamera, contentDescription = s.justifyPhotoPreviewTitle, tint = AbsColors.BluePrimary, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // Bottom soft blue justification info card matching screenshot #6
+                // Bottom soft blue justification info card
                 item {
                     val hasJustified = selectedDayRecords.any { it.status == AbsenceStatus.JUSTIFIED }
                     Surface(
@@ -263,8 +325,7 @@ fun StudentDetailAgendaScreen(
                                 Icon(Icons.Rounded.Info, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                             Text(
-                                text = if (hasJustified) "Une justification est enregistrée pour cette journée."
-                                else "Aucune justification pour cette journée. Touchez une absence pour justifier.",
+                                text = if (hasJustified) s.justificationSavedNote else s.justificationEmptyNote,
                                 fontSize = 12.sp,
                                 color = AbsColors.TextPrimary,
                                 fontWeight = FontWeight.SemiBold,
@@ -314,7 +375,7 @@ fun StudentDetailAgendaScreen(
                                         color = AbsColors.TextPrimary
                                     )
                                     Text(
-                                        text = "N° : ${student.referenceId.take(12)}",
+                                        text = "${x.numberPrefix} : ${student.referenceId.take(12)}",
                                         fontSize = 12.sp,
                                         color = AbsColors.TextSecondary
                                     )
@@ -351,18 +412,18 @@ fun StudentDetailAgendaScreen(
                                     Icon(Icons.Rounded.Phone, contentDescription = null, tint = AbsColors.PurplePrimary)
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = student.parentName.ifBlank { "Téléphone parent" },
+                                            text = student.parentName.ifBlank { s.parentPhoneLabel },
                                             fontSize = 11.sp,
                                             color = AbsColors.TextSecondary
                                         )
                                         Text(
-                                            text = if (student.parentPhone.isNotBlank()) student.normalizedParentPhone else "Non renseigné (toucher)",
+                                            text = if (student.parentPhone.isNotBlank()) student.normalizedParentPhone else s.parentPhoneMissing,
                                             fontWeight = FontWeight.ExtraBold,
                                             fontSize = 13.sp,
                                             color = if (student.hasValidParentPhone) AbsColors.TextPrimary else AbsColors.OrangeDark
                                         )
                                     }
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Modifier", tint = AbsColors.BluePrimary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Rounded.Edit, contentDescription = x.editDesc, tint = AbsColors.BluePrimary, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -372,11 +433,11 @@ fun StudentDetailAgendaScreen(
                 // 3 Tinted Mini Stat Cards + horizontal Attendance Rate Donut
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Statistiques", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = AbsColors.TextPrimary)
+                        Text(s.statsSectionTitle, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = AbsColors.TextPrimary)
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TintedMiniKpi("${summary.presentCount}", "Présences", AbsColors.GreenSoft, AbsColors.GreenSolid, Modifier.weight(1f))
-                            TintedMiniKpi("${summary.absentCount}", "Absences", AbsColors.RedSoft, AbsColors.RedSolid, Modifier.weight(1f))
-                            TintedMiniKpi("${summary.lateCount}", "Retard", AbsColors.OrangeSoft, AbsColors.OrangeSolid, Modifier.weight(1f))
+                            TintedMiniKpi("${summary.presentCount}", s.presencesLabel, AbsColors.GreenSoft, AbsColors.GreenSolid, Modifier.weight(1f))
+                            TintedMiniKpi("${summary.absentCount}", s.absencesLabel, AbsColors.RedSoft, AbsColors.RedSolid, Modifier.weight(1f))
+                            TintedMiniKpi("${summary.lateCount}", s.lateLabel, AbsColors.OrangeSoft, AbsColors.OrangeSolid, Modifier.weight(1f))
                         }
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -401,8 +462,8 @@ fun StudentDetailAgendaScreen(
                                 }
                                 Spacer(Modifier.width(14.dp))
                                 Column {
-                                    Text("Taux de présence", fontWeight = FontWeight.ExtraBold, color = AbsColors.TextPrimary, fontSize = 14.sp)
-                                    Text("Non renseignés (${summary.unspecifiedCount}) exclus", fontSize = 11.sp, color = AbsColors.TextSecondary)
+                                    Text(s.attendanceRateTitle, fontWeight = FontWeight.ExtraBold, color = AbsColors.TextPrimary, fontSize = 14.sp)
+                                    Text(String.format(s.locale, s.unspecifiedExcluded, summary.unspecifiedCount), fontSize = 11.sp, color = AbsColors.TextSecondary)
                                 }
                             }
                         }
@@ -417,7 +478,7 @@ fun StudentDetailAgendaScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(modifier = Modifier.padding(4.dp)) {
-                            listOf("Agenda", "Historique").forEachIndexed { idx, lbl ->
+                            listOf(s.subTabAgenda, s.subTabHistory).forEachIndexed { idx, lbl ->
                                 val sel = activeSubTab == idx
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
@@ -459,14 +520,14 @@ fun StudentDetailAgendaScreen(
                                 ) {
                                     IconButton(onClick = {
                                         if (displayedMonth == 0) { displayedMonth = 11; displayedYear-- } else displayedMonth--
-                                    }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Mois précédent", tint = AbsColors.PurpleDark) }
+                                    }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.prevMonthDesc, tint = AbsColors.PurpleDark) }
                                     Text(monthLabel, fontWeight = FontWeight.ExtraBold, color = AbsColors.TextPrimary)
                                     IconButton(onClick = {
                                         if (displayedMonth == 11) { displayedMonth = 0; displayedYear++ } else displayedMonth++
-                                    }) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Mois suivant", tint = AbsColors.PurpleDark) }
+                                    }) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = s.nextMonthDesc, tint = AbsColors.PurpleDark) }
                                 }
                                 Row(modifier = Modifier.fillMaxWidth()) {
-                                    listOf("Dim", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam").forEach { d ->
+                                    s.weekdayLabels.forEach { d ->
                                         Text(d, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AbsColors.TextSecondary)
                                     }
                                 }
@@ -523,9 +584,9 @@ fun StudentDetailAgendaScreen(
                                     onClick = { showDetailDayMode = true },
                                     colors = ButtonDefaults.buttonColors(containerColor = AbsColors.PurpleTint, contentColor = AbsColors.PurpleDark),
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 ) {
-                                    Text("Voir le détail du ${AbsenceAnalytics.formatDateFrench(selectedDateKey)}", fontWeight = FontWeight.Bold)
+                                    Text(String.format(s.locale, s.seeDayDetail, s.formatDateKey(selectedDateKey)), fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -533,24 +594,31 @@ fun StudentDetailAgendaScreen(
                 } else {
                     items(studentRecords.take(30), key = { "hist_${it.id}" }) { rec ->
                         val sesCode = sessionById[rec.sessionId]?.code ?: "S${rec.sessionId}"
+                        val justif = justificationByRecordId[rec.id]
+                        val hasPhoto = justif != null && JustificationPhotoStorage.isLocalPhotoPath(justif.documentRef)
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = AbsColors.CardWhite,
                             border = BorderStroke(1.dp, AbsColors.LavenderBorder),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = hasPhoto) { if (justif != null) previewPhotoPath = justif.documentRef }
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("${AbsenceAnalytics.formatDateFrench(rec.dateKey)} — $sesCode", fontWeight = FontWeight.Bold, color = AbsColors.TextPrimary)
+                                    Text("${s.formatDateKey(rec.dateKey)} — $sesCode", fontWeight = FontWeight.Bold, color = AbsColors.TextPrimary)
                                     if (rec.observation.isNotBlank()) {
                                         Text(rec.observation, fontSize = 11.sp, color = AbsColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
+                                    if (hasPhoto) {
+                                        Text("📷 ${s.justifyPhotoAttached}", fontSize = 10.sp, color = AbsColors.BlueDark, fontWeight = FontWeight.Bold)
+                                    }
                                 }
-                                StatusPillBadge(absenceStatusColors(rec.status))
+                                StatusPillBadge(absenceStatusColors(rec.status, s))
                             }
                         }
                     }
@@ -565,44 +633,140 @@ fun StudentDetailAgendaScreen(
         val isValid = phone.isBlank() || StudentEntity.isValidParentPhone(phone)
         AlertDialog(
             onDismissRequest = { showPhoneDialog = false },
-            title = { Text("Contact Parent / Tuteur") },
+            title = { Text(s.parentDialogTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nom du tuteur") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(s.guardianNameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         value = phone,
                         onValueChange = { phone = it },
-                        label = { Text("Téléphone SMS (ex: 0550123456)") },
+                        label = { Text(s.parentPhoneFieldLabel) },
                         isError = !isValid,
-                        supportingText = { Text(if (!isValid) "Format invalide" else "Utilisé pour les notifications SMS.") },
+                        supportingText = { Text(if (!isValid) s.invalidPhoneFormat else s.parentPhoneHelper) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = { onUpdateParentContact(phone, name); showPhoneDialog = false }, enabled = isValid) { Text("Enregistrer") }
+                Button(onClick = { onUpdateParentContact(phone, name); showPhoneDialog = false }, enabled = isValid) { Text(s.save) }
             },
-            dismissButton = { TextButton(onClick = { showPhoneDialog = false }) { Text("Annuler") } }
+            dismissButton = { TextButton(onClick = { showPhoneDialog = false }) { Text(s.cancel) } }
         )
     }
 
     justifyingRecord?.let { rec ->
         var reason by remember { mutableStateOf("") }
         var docRef by remember { mutableStateOf("") }
+        var attachedPhotoPath by remember { mutableStateOf<String?>(null) }
+        var isSavingPhoto by remember { mutableStateOf(false) }
+
+        val photoPickerLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.PickVisualMedia()
+        ) { uri: Uri? ->
+            if (uri != null) {
+                isSavingPhoto = true
+                scope.launch {
+                    val saved = JustificationPhotoStorage.saveJustificationPhoto(
+                        context = context,
+                        sourceUri = uri,
+                        studentId = student.id,
+                        recordId = rec.id
+                    )
+                    attachedPhotoPath = saved
+                    isSavingPhoto = false
+                }
+            }
+        }
+
+        val attachedBmp = remember(attachedPhotoPath) {
+            attachedPhotoPath?.let { JustificationPhotoStorage.loadBitmap(it)?.asImageBitmap() }
+        }
+
         AlertDialog(
             onDismissRequest = { justifyingRecord = null },
-            title = { Text("Justifier l'absence") },
+            title = { Text(s.justifyTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("Motif") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = docRef, onValueChange = { docRef = it }, label = { Text("Référence (optionnel)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text(s.justifyReasonLabel) }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = docRef, onValueChange = { docRef = it }, label = { Text(s.justifyRefLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                    if (attachedBmp != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(130.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AbsColors.LavenderSurface)
+                        ) {
+                            Image(
+                                bitmap = attachedBmp,
+                                contentDescription = s.justifyPhotoAttached,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            IconButton(
+                                onClick = { attachedPhotoPath = null },
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.55f))
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = s.justifyRemovePhoto, tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !isSavingPhoto,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("attach_justification_photo_btn")
+                    ) {
+                        Icon(Icons.Rounded.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (attachedPhotoPath != null) s.justifyChangePhoto else s.justifyAttachPhoto)
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = { onJustifyRecord(rec, reason.ifBlank { "Absence justifiée" }, docRef); justifyingRecord = null }) { Text("Valider") }
+                Button(
+                    onClick = {
+                        val finalDocRef = attachedPhotoPath?.takeIf { it.isNotBlank() } ?: docRef
+                        onJustifyRecord(rec, reason.ifBlank { s.justifyDefaultReason }, finalDocRef)
+                        justifyingRecord = null
+                    },
+                    enabled = !isSavingPhoto
+                ) { Text(s.validate) }
             },
-            dismissButton = { TextButton(onClick = { justifyingRecord = null }) { Text("Annuler") } }
+            dismissButton = { TextButton(onClick = { justifyingRecord = null }) { Text(s.cancel) } }
+        )
+    }
+
+    previewPhotoPath?.let { path ->
+        val fullBmp = remember(path) { JustificationPhotoStorage.loadBitmap(path)?.asImageBitmap() }
+        AlertDialog(
+            onDismissRequest = { previewPhotoPath = null },
+            title = { Text(s.justifyPhotoPreviewTitle) },
+            text = {
+                if (fullBmp != null) {
+                    Image(
+                        bitmap = fullBmp,
+                        contentDescription = s.justifyPhotoPreviewTitle,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(12.dp))
+                    )
+                } else {
+                    Text(s.justificationEmptyNote)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { previewPhotoPath = null }) { Text(s.close) }
+            }
         )
     }
 }

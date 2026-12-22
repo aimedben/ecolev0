@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.FaceRetouchingNatural
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Button
@@ -105,6 +106,7 @@ import com.example.ui.components.CanteenSoftColors
 import com.example.ui.components.CanteenWaveHeader
 import com.example.ui.components.LightScreenBackdrop
 import com.example.ui.components.StudentAvatar
+import com.example.ui.components.StudentQrBadgeDialog
 import com.example.ui.i18n.HorizonStrings
 import com.example.ui.i18n.LocalHorizonStrings
 import com.example.ui.theme.AcceptedGreenBgSoft
@@ -158,6 +160,7 @@ fun StudentsScreen(
     var editingStudent by remember { mutableStateOf<StudentEntity?>(null) }
     var isCreatingNew by remember { mutableStateOf(false) }
     var deleteCandidate by remember { mutableStateOf<StudentEntity?>(null) }
+    var qrBadgeStudent by remember { mutableStateOf<StudentEntity?>(null) }
 
     var vectorTargetStudent by remember { mutableStateOf<StudentEntity?>(null) }
     var pickerVectorRecords by remember { mutableStateOf<List<DecodedFaceVectorRecord>?>(null) }
@@ -293,56 +296,37 @@ fun StudentsScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            if (isPhone) {
-                CanteenWaveHeader(
-                    title = if (isNarrowPhone) strings.studentsTitleShort else strings.studentsTitle,
-                    subtitle = String.format(strings.studentsCountFmt, filtered.size),
-                    icon = Icons.Rounded.Groups,
-                    applyStatusBarPadding = true,
-                    onIconClick = onOpenMenu,
-                    iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.studentsTitle,
-                    trailingActions = {
-                        CanteenHeaderActionButton(
-                            icon = Icons.Rounded.Add,
-                            contentDescription = strings.addStudentButton,
-                            onClick = openNewStudent,
-                            testTag = "add_student_header_button"
-                        )
-                    }
-                )
-            }
+            CanteenWaveHeader(
+                title = if (isNarrowPhone) strings.studentsTitleShort else strings.studentsTitle,
+                subtitle = String.format(strings.studentsCountFmt, filtered.size),
+                icon = Icons.Rounded.Groups,
+                applyStatusBarPadding = true,
+                onIconClick = if (isPhone) onOpenMenu else null,
+                iconContentDescription = if (isPhone && onOpenMenu != null) strings.mainMenuDesc else strings.studentsTitle,
+                trailingActions = {
+                    CanteenHeaderActionButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = strings.addStudentButton,
+                        onClick = openNewStudent,
+                        testTag = "add_student_header_button"
+                    )
+                }
+            )
 
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
                     .padding(horizontal = hPad)
-                    .padding(top = if (isPhone) 4.dp else vPad, bottom = 0.dp),
+                    .padding(top = 6.dp, bottom = 0.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isPhone) 10.dp else 14.dp)
             ) {
-                if (!isPhone) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = strings.studentsTitle,
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = String.format(strings.studentsCountFmt, filtered.size),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
 
             // Search bar
             Surface(
                 shape = RoundedCornerShape(50),
                 color = CanteenSoftColors.CardWhite,
-                shadowElevation = 4.dp,
+                shadowElevation = 1.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 OutlinedTextField(
@@ -538,6 +522,7 @@ fun StudentsScreen(
                             MobileStudentCard(
                                 student = stu,
                                 onOpenDetail = { detailStudent = stu },
+                                onShowQr = { qrBadgeStudent = stu },
                                 onEdit = {
                                     isCreatingNew = false
                                     editingStudent = stu
@@ -610,7 +595,7 @@ fun StudentsScreen(
                                 strings.tableHeaderActions,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(126.dp)
+                                modifier = Modifier.width(150.dp)
                             )
                         }
                         HorizontalDivider(color = SubtleBorder)
@@ -678,9 +663,19 @@ fun StudentsScreen(
                                         }
 
                                         Row(
-                                            modifier = Modifier.width(126.dp),
+                                            modifier = Modifier.width(150.dp),
                                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
+                                            IconButton(
+                                                onClick = { qrBadgeStudent = stu },
+                                                modifier = Modifier.testTag("student_qr_button_${stu.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.QrCode2,
+                                                    contentDescription = "Code QR ${stu.fullName}",
+                                                    tint = CanteenSoftColors.OrangePrimary
+                                                )
+                                            }
                                             IconButton(onClick = {
                                                 isCreatingNew = false
                                                 editingStudent = stu
@@ -745,6 +740,7 @@ fun StudentsScreen(
         currentSyncedDetail?.let { target ->
             StudentDetailDialog(
                 student = target,
+                onShowQr = { qrBadgeStudent = target },
                 onCaptureFace = {
                     if (target.biometricConsent && target.fullName.isNotBlank()) {
                         onStartFaceCapture(target)
@@ -767,6 +763,13 @@ fun StudentsScreen(
                     deleteCandidate = target
                 },
                 onDismiss = { detailStudent = null }
+            )
+        }
+
+        qrBadgeStudent?.let { stu ->
+            StudentQrBadgeDialog(
+                student = stu,
+                onDismiss = { qrBadgeStudent = null }
             )
         }
 
@@ -916,11 +919,19 @@ fun StudentsScreen(
 private fun MobileStudentCard(
     student: StudentEntity,
     onOpenDetail: () -> Unit,
+    onShowQr: () -> Unit,
     onEdit: () -> Unit,
     onCaptureFace: () -> Unit,
     onDelete: () -> Unit
 ) {
     val strings = LocalHorizonStrings.current
+    val isArabic = strings.languageCode.startsWith("ar", ignoreCase = true)
+    val isEnglish = strings.languageCode.startsWith("en", ignoreCase = true)
+    val qrMenuLabel = when {
+        isArabic -> "رمز QR للتلميذ"
+        isEnglish -> "Student QR code"
+        else -> "Code QR"
+    }
     var menuExpanded by remember { mutableStateOf(false) }
 
     Surface(
@@ -980,6 +991,19 @@ private fun MobileStudentCard(
                     )
                 }
 
+                IconButton(
+                    onClick = onShowQr,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("mobile_student_qr_button_${student.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QrCode2,
+                        contentDescription = "$qrMenuLabel ${student.fullName}",
+                        tint = CanteenSoftColors.OrangePrimary
+                    )
+                }
+
                 Box {
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(
@@ -996,6 +1020,20 @@ private fun MobileStudentCard(
                             onClick = {
                                 menuExpanded = false
                                 onOpenDetail()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(qrMenuLabel) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.QrCode2,
+                                    contentDescription = null,
+                                    tint = CanteenSoftColors.OrangePrimary
+                                )
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onShowQr()
                             }
                         )
                         DropdownMenuItem(
@@ -1187,6 +1225,7 @@ private fun StudentPaginationBar(
 @Composable
 private fun StudentDetailDialog(
     student: StudentEntity,
+    onShowQr: () -> Unit,
     onCaptureFace: () -> Unit,
     onLoadVectorFromFile: () -> Unit,
     onExportStudentVector: () -> Unit,
@@ -1196,6 +1235,13 @@ private fun StudentDetailDialog(
     onDismiss: () -> Unit
 ) {
     val strings = LocalHorizonStrings.current
+    val isArabic = strings.languageCode.startsWith("ar", ignoreCase = true)
+    val isEnglish = strings.languageCode.startsWith("en", ignoreCase = true)
+    val showQrLabel = when {
+        isArabic -> "عرض رمز QR للتلميذ"
+        isEnglish -> "Show student QR code"
+        else -> "Afficher le code QR de l'élève"
+    }
     ResponsiveModalDialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -1310,6 +1356,26 @@ private fun StudentDetailDialog(
                 Text(
                     text = if (student.biometricConsent) strings.captureFaceButton else strings.enableConsentAndCapture,
                     fontWeight = FontWeight.Bold
+                )
+            }
+
+            OutlinedButton(
+                onClick = onShowQr,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.2.dp, CanteenSoftColors.OrangePrimary.copy(alpha = 0.6f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = CanteenSoftColors.OrangePrimary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("detail_show_qr_button")
+            ) {
+                Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = showQrLabel,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 

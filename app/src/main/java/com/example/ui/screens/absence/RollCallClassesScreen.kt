@@ -26,8 +26,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.FaceRetouchingNatural
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -66,8 +68,11 @@ fun RollCallClassesScreen(
     onNextDay: () -> Unit,
     onToday: () -> Unit,
     onSelectSession: (Int) -> Unit,
-    onOpenClassRollCall: (SchoolClassEntity) -> Unit
+    onOpenClassRollCall: (SchoolClassEntity) -> Unit,
+    onOpenQuickScan: (() -> Unit)? = null
 ) {
+    val s = LocalAbsenceStrings.current
+    val x = LocalAbsenceExtraStrings.current
     val activeDayOfWeek = remember(selectedDateKey) { AbsenceAnalytics.calendarDayOfWeek(selectedDateKey) }
     val daySessions = remember(sessions, activeDayOfWeek) {
         sessions.filter { it.isActiveOnCalendarDay(activeDayOfWeek) }.ifEmpty { sessions.filter { it.isEnabled } }
@@ -93,33 +98,112 @@ fun RollCallClassesScreen(
                 contentPadding = PaddingValues(horizontal = if (isWide) 24.dp else 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Segmented Status Filter Pills matching mockup ("Tous", "Terminées", "En cours", "En attente")
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AbsSegmentPill("Tous", statusFilter == null, { statusFilter = null })
-                        AbsSegmentPill("Terminées", statusFilter == CallState.COMPLETED, {
-                            statusFilter = if (statusFilter == CallState.COMPLETED) null else CallState.COMPLETED
-                        })
-                        AbsSegmentPill("En cours", statusFilter == CallState.IN_PROGRESS, {
-                            statusFilter = if (statusFilter == CallState.IN_PROGRESS) null else CallState.IN_PROGRESS
-                        })
-                        AbsSegmentPill("En attente", statusFilter == CallState.OVERDUE, {
-                            statusFilter = if (statusFilter == CallState.OVERDUE) null else CallState.OVERDUE
-                        })
+                // Quick cross-class scan banner (Facial / QR Code)
+                if (onOpenQuickScan != null) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.Transparent,
+                            shadowElevation = 5.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .testTag("abs_quick_scan_banner")
+                                .clickable(onClick = onOpenQuickScan)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(AbsColors.HeaderGradient)
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.22f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.QrCode2,
+                                        contentDescription = x.scanModeQr,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = x.scanQuickBannerTitle,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = x.scanQuickBannerSubtitle,
+                                        fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = 0.90f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.22f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FaceRetouchingNatural,
+                                        contentDescription = x.scanModeFacial,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                // Compact Date & Session selector row
+                // Segmented Status Filter Bar matching the reference mockup top tabs
                 item {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(50),
                         color = AbsColors.CardWhite,
                         border = BorderStroke(1.dp, AbsColors.LavenderBorder),
+                        shadowElevation = 3.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AbsSegmentPill(x.rcFilterAll, statusFilter == null, { statusFilter = null })
+                            AbsSegmentPill(x.rcFilterCompleted, statusFilter == CallState.COMPLETED, {
+                                statusFilter = if (statusFilter == CallState.COMPLETED) null else CallState.COMPLETED
+                            })
+                            AbsSegmentPill(x.rcFilterInProgress, statusFilter == CallState.IN_PROGRESS, {
+                                statusFilter = if (statusFilter == CallState.IN_PROGRESS) null else CallState.IN_PROGRESS
+                            })
+                            AbsSegmentPill(x.rcFilterOverdue, statusFilter == CallState.OVERDUE, {
+                                statusFilter = if (statusFilter == CallState.OVERDUE) null else CallState.OVERDUE
+                            })
+                        }
+                    }
+                }
+
+                // Compact Date & Session selector card
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = AbsColors.CardWhite,
+                        border = BorderStroke(1.dp, AbsColors.LavenderBorder),
+                        shadowElevation = 4.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -176,7 +260,7 @@ fun RollCallClassesScreen(
                 if (selectedLevelCode == null && statusFilter == null) {
                     if (levelSummaries.isEmpty()) {
                         item {
-                            EmptyHintCard("Aucune classe trouvée. Les classes importées depuis l'espace Cantine apparaîtront automatiquement ici.")
+                            EmptyHintCard(x.rcEmptyClassesHint)
                         }
                     } else {
                         items(levelSummaries.indices.toList()) { idx ->
@@ -208,7 +292,7 @@ fun RollCallClassesScreen(
                                 ) {
                                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = AbsColors.PurpleDark, modifier = Modifier.size(18.dp))
                                     Text(
-                                        text = "Niveau $selectedLevelCode — ${filteredClasses.size} classe(s)",
+                                        text = String.format(s.locale, x.rcLevelBackFmt, selectedLevelCode, filteredClasses.size),
                                         fontWeight = FontWeight.ExtraBold,
                                         color = AbsColors.PurpleDark
                                     )
@@ -219,7 +303,7 @@ fun RollCallClassesScreen(
 
                     if (filteredClasses.isEmpty()) {
                         item {
-                            EmptyHintCard("Aucune classe ne correspond à ce filtre.")
+                            EmptyHintCard(x.rcNoClassMatch)
                         }
                     } else {
                         items(filteredClasses, key = { it.schoolClass.name }) { card ->
@@ -231,19 +315,27 @@ fun RollCallClassesScreen(
                     }
                 }
 
-                // Bottom dot legend matching screenshot
+                // Modernized status legend card
                 item {
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
+                    Spacer(Modifier.height(4.dp))
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = AbsColors.CardWhite,
+                        border = BorderStroke(1.dp, AbsColors.LavenderBorder),
+                        shadowElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        LegendDotItem("Terminé", AbsColors.GreenSolid)
-                        LegendDotItem("En cours", AbsColors.OrangeSolid)
-                        LegendDotItem("Non effectué", AbsColors.RedSolid)
-                        LegendDotItem("Non attendu", AbsColors.GraySolid)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            LegendDotItem(x.rcLegendCompleted, AbsColors.GreenSolid)
+                            LegendDotItem(x.rcLegendInProgress, AbsColors.OrangeSolid)
+                            LegendDotItem(x.rcLegendOverdue, AbsColors.RedSolid)
+                            LegendDotItem(x.rcLegendNotStarted, AbsColors.GraySolid)
+                        }
                     }
                 }
             }
@@ -266,8 +358,8 @@ private fun AbsSegmentPill(
 ) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = if (selected) AbsColors.PurplePrimary else AbsColors.LavenderSurface,
-        border = if (selected) null else BorderStroke(1.dp, AbsColors.LavenderBorder),
+        color = if (selected) AbsColors.PurplePrimary else Color.Transparent,
+        shadowElevation = if (selected) 3.dp else 0.dp,
         modifier = Modifier
             .heightIn(min = 40.dp)
             .clip(RoundedCornerShape(50))
@@ -279,8 +371,8 @@ private fun AbsSegmentPill(
         ) {
             Text(
                 text = label,
-                color = if (selected) Color.White else AbsColors.TextPrimary,
-                fontWeight = FontWeight.Bold,
+                color = if (selected) Color.White else AbsColors.TextSecondary,
+                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                 fontSize = 13.sp,
                 maxLines = 1
             )
@@ -295,6 +387,8 @@ private fun TintedLevelCard(
     accentColor: Color,
     onClick: () -> Unit
 ) {
+    val s = LocalAbsenceStrings.current
+    val x = LocalAbsenceExtraStrings.current
     val progress = if (summary.totalClasses > 0) summary.completedClasses.toFloat() / summary.totalClasses else 0f
     val barColor = when {
         summary.totalClasses > 0 && summary.completedClasses == summary.totalClasses -> AbsColors.GreenSolid
@@ -338,7 +432,7 @@ private fun TintedLevelCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${summary.completedClasses} / ${summary.totalClasses} classes",
+                    text = String.format(s.locale, x.rcClassesProgressFmt, summary.completedClasses, summary.totalClasses),
                     fontSize = 12.sp,
                     color = AbsColors.TextSecondary,
                     fontWeight = FontWeight.SemiBold
@@ -355,7 +449,7 @@ private fun TintedLevelCard(
             }
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = "Ouvrir",
+                contentDescription = x.openDesc,
                 tint = AbsColors.TextPrimary.copy(alpha = 0.65f),
                 modifier = Modifier.size(20.dp)
             )
@@ -368,7 +462,9 @@ private fun StyledClassCallCard(
     card: ClassCallCardUi,
     onClick: () -> Unit
 ) {
-    val colors = callStateColors(card.callState)
+    val s = LocalAbsenceStrings.current
+    val x = LocalAbsenceExtraStrings.current
+    val colors = callStateColors(card.callState, s)
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = AbsColors.CardWhite,
@@ -405,7 +501,7 @@ private fun StyledClassCallCard(
                 ) {
                     Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(14.dp), tint = AbsColors.TextSecondary)
                     Text(
-                        text = "${card.studentCount} él. • P:${card.presentCount} A:${card.absentCount} R:${card.lateCount}",
+                        text = String.format(s.locale, x.rcClassMetaFmt, card.studentCount, card.presentCount, card.absentCount, card.lateCount),
                         fontSize = 11.sp,
                         color = AbsColors.TextSecondary
                     )
@@ -427,9 +523,10 @@ private fun LegendDotItem(label: String, color: Color) {
 @Composable
 private fun EmptyHintCard(text: String) {
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = AbsColors.CardWhite,
         border = BorderStroke(1.dp, AbsColors.LavenderBorder),
+        shadowElevation = 3.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -437,8 +534,16 @@ private fun EmptyHintCard(text: String) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(Icons.Rounded.Info, contentDescription = null, tint = AbsColors.PurplePrimary)
-            Text(text, fontSize = 13.sp, color = AbsColors.TextSecondary)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(AbsColors.PurpleSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Info, contentDescription = null, tint = AbsColors.PurplePrimary, modifier = Modifier.size(22.dp))
+            }
+            Text(text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AbsColors.TextSecondary, modifier = Modifier.weight(1f))
         }
     }
 }

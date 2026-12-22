@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -61,8 +62,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,6 +110,7 @@ fun StatisticsScreen(
     isStatisticsCastActive: Boolean = false,
     onCastToTv: (TvStatisticsPayload) -> Unit = {},
     onRefreshCastPayload: (TvStatisticsPayload) -> Unit = {},
+    isTabActive: Boolean = true,
     onOpenMenu: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -161,7 +166,7 @@ fun StatisticsScreen(
                     openPickerSignal = openPickerSignal,
                     onPayloadUpdated = { payload ->
                         latestPayload = payload
-                        if (isCastConnected && isStatisticsCastActive) {
+                        if (isTabActive && isCastConnected && isStatisticsCastActive) {
                             onRefreshCastPayload(payload)
                         }
                     },
@@ -226,16 +231,38 @@ fun DetailedStatisticsSection(
         )
     }
 
-    val stats = remember(selectedFilter, range, classes, students, allAttendance, weeklyMeals, locale) {
-        StatisticsAggregator.computeStats(
-            filter = selectedFilter,
+    val placeholderStats = remember(range) {
+        StatsComputationResult(
             range = range,
-            classes = classes,
-            students = students,
-            allAttendance = allAttendance,
-            weeklyMeals = weeklyMeals,
-            locale = locale
+            filteredRecords = emptyList(),
+            totalCheckIns = 0,
+            activeDaysCount = 0,
+            averageAttendanceRatePercent = 0,
+            facialCount = 0,
+            qrCount = 0,
+            manualCount = 0,
+            dailyBars = emptyList(),
+            classConsumption = emptyList(),
+            mainDishChoices = emptyList(),
+            sideDishChoices = emptyList(),
+            dessertChoices = emptyList()
         )
+    }
+    val stats by produceState(
+        initialValue = placeholderStats,
+        selectedFilter, range, classes, students, allAttendance, weeklyMeals, locale
+    ) {
+        value = withContext(Dispatchers.Default) {
+            StatisticsAggregator.computeStats(
+                filter = selectedFilter,
+                range = range,
+                classes = classes,
+                students = students,
+                allAttendance = allAttendance,
+                weeklyMeals = weeklyMeals,
+                locale = locale
+            )
+        }
     }
 
     val activeStudentCount = remember(students) { students.count { it.isActive } }
@@ -289,14 +316,9 @@ fun DetailedStatisticsSection(
         Surface(
             shape = RoundedCornerShape(28.dp),
             color = CanteenSoftColors.CardWhite,
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 8.dp,
-                    shape = RoundedCornerShape(28.dp),
-                    ambientColor = CanteenSoftColors.SoftWarmShadow,
-                    spotColor = CanteenSoftColors.SubtleNeutralShadow
-                )
+            shadowElevation = 2.dp,
+            border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
@@ -365,14 +387,9 @@ fun DetailedStatisticsSection(
         Surface(
             shape = RoundedCornerShape(50),
             color = CanteenSoftColors.CardWhite,
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 7.dp,
-                    shape = RoundedCornerShape(50),
-                    ambientColor = CanteenSoftColors.SoftWarmShadow,
-                    spotColor = CanteenSoftColors.SubtleNeutralShadow
-                )
+            shadowElevation = 2.dp,
+            border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
@@ -629,76 +646,135 @@ fun DetailedStatisticsSection(
             }
         }
 
-        // 4. Attendance Evolution Bar Chart Card
-        CanteenSoftBarChartCard(
-            title = strings.statsDailyBreakdownTitle,
-            bars = stats.dailyBars,
-            emptyMessage = strings.statsNoPeriodRecords,
-            isPhone = isPhone
-        )
-
-        // 5. Aperçus rapides insight card
-        val topBar = stats.dailyBars.maxByOrNull { it.count }?.takeIf { it.count > 0 }
-        val topClass = stats.classConsumption.maxByOrNull { it.servingsCount }?.takeIf { it.servingsCount > 0 }
-        val insightHeadline = if (stats.totalCheckIns == 0) {
-            "Aucune activité notable cette période"
-        } else if (topBar != null) {
-            "Pic le ${topBar.label} (${topBar.count} repas)"
+        // 4–6. Adaptive single-column (phone) vs two-column (tablet) Soft UI dashboard panels
+        if (!isPhone) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                CanteenSoftBarChartCard(
+                    title = strings.statsDailyBreakdownTitle,
+                    bars = stats.dailyBars,
+                    emptyMessage = strings.statsNoPeriodRecords,
+                    isPhone = false,
+                    modifier = Modifier.weight(1.45f)
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val topBar = stats.dailyBars.maxByOrNull { it.count }?.takeIf { it.count > 0 }
+                    val topClass = stats.classConsumption.maxByOrNull { it.servingsCount }?.takeIf { it.servingsCount > 0 }
+                    val insightHeadline = if (stats.totalCheckIns == 0) {
+                        "Aucune activité notable cette période"
+                    } else if (topBar != null) {
+                        "Pic le ${topBar.label} (${topBar.count} repas)"
+                    } else {
+                        "${stats.totalCheckIns} repas servis sur la période"
+                    }
+                    val insightDescription = if (stats.totalCheckIns == 0) {
+                        "Commencez à utiliser l'application pour voir vos statistiques !"
+                    } else if (topClass != null) {
+                        "Classe la plus active : ${topClass.className} (${topClass.sharePercent}%). Taux moyen : ${stats.averageAttendanceRatePercent}%."
+                    } else {
+                        "Taux moyen de fréquentation : ${stats.averageAttendanceRatePercent}% sur ${stats.activeDaysCount} jour(s) actif(s)."
+                    }
+                    CanteenQuickInsightsCard(
+                        title = "Aperçus rapides",
+                        headline = insightHeadline,
+                        description = insightDescription,
+                        isPhone = false
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CanteenSoftKpiCard(
+                            value = "${stats.qrCount}",
+                            label = strings.methodStatQr,
+                            icon = Icons.Rounded.QrCode2,
+                            pastelBg = CanteenSoftColors.GreenPastel,
+                            accentColor = CanteenSoftColors.GreenAccent,
+                            trendText = "→ $qrPct%",
+                            modifier = Modifier.weight(1f)
+                        )
+                        CanteenSoftKpiCard(
+                            value = "${stats.manualCount}",
+                            label = strings.methodStatManual,
+                            icon = Icons.Rounded.TouchApp,
+                            pastelBg = CanteenSoftColors.PeachSoft,
+                            accentColor = CanteenSoftColors.OrangeSecondary,
+                            trendText = "→ $manualPct%",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         } else {
-            "${stats.totalCheckIns} repas servis sur la période"
-        }
-        val insightDescription = if (stats.totalCheckIns == 0) {
-            "Commencez à utiliser l'application pour voir vos statistiques !"
-        } else if (topClass != null) {
-            "Classe la plus active : ${topClass.className} (${topClass.sharePercent}%). Taux moyen : ${stats.averageAttendanceRatePercent}%."
-        } else {
-            "Taux moyen de fréquentation : ${stats.averageAttendanceRatePercent}% sur ${stats.activeDaysCount} jour(s) actif(s)."
-        }
-
-        CanteenQuickInsightsCard(
-            title = "Aperçus rapides",
-            headline = insightHeadline,
-            description = insightDescription,
-            isPhone = isPhone
-        )
-
-        // 6. Remaining Check-in Methods (QR Badge & Manual)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            CanteenSoftKpiCard(
-                value = "${stats.qrCount}",
-                label = strings.methodStatQr,
-                icon = Icons.Rounded.QrCode2,
-                pastelBg = CanteenSoftColors.GreenPastel,
-                accentColor = CanteenSoftColors.GreenAccent,
-                trendText = "→ $qrPct%",
-                modifier = Modifier.weight(1f)
+            CanteenSoftBarChartCard(
+                title = strings.statsDailyBreakdownTitle,
+                bars = stats.dailyBars,
+                emptyMessage = strings.statsNoPeriodRecords,
+                isPhone = true
             )
-            CanteenSoftKpiCard(
-                value = "${stats.manualCount}",
-                label = strings.methodStatManual,
-                icon = Icons.Rounded.TouchApp,
-                pastelBg = CanteenSoftColors.PeachSoft,
-                accentColor = CanteenSoftColors.OrangeSecondary,
-                trendText = "→ $manualPct%",
-                modifier = Modifier.weight(1f)
+
+            val topBar = stats.dailyBars.maxByOrNull { it.count }?.takeIf { it.count > 0 }
+            val topClass = stats.classConsumption.maxByOrNull { it.servingsCount }?.takeIf { it.servingsCount > 0 }
+            val insightHeadline = if (stats.totalCheckIns == 0) {
+                "Aucune activité notable cette période"
+            } else if (topBar != null) {
+                "Pic le ${topBar.label} (${topBar.count} repas)"
+            } else {
+                "${stats.totalCheckIns} repas servis sur la période"
+            }
+            val insightDescription = if (stats.totalCheckIns == 0) {
+                "Commencez à utiliser l'application pour voir vos statistiques !"
+            } else if (topClass != null) {
+                "Classe la plus active : ${topClass.className} (${topClass.sharePercent}%). Taux moyen : ${stats.averageAttendanceRatePercent}%."
+            } else {
+                "Taux moyen de fréquentation : ${stats.averageAttendanceRatePercent}% sur ${stats.activeDaysCount} jour(s) actif(s)."
+            }
+
+            CanteenQuickInsightsCard(
+                title = "Aperçus rapides",
+                headline = insightHeadline,
+                description = insightDescription,
+                isPhone = true
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CanteenSoftKpiCard(
+                    value = "${stats.qrCount}",
+                    label = strings.methodStatQr,
+                    icon = Icons.Rounded.QrCode2,
+                    pastelBg = CanteenSoftColors.GreenPastel,
+                    accentColor = CanteenSoftColors.GreenAccent,
+                    trendText = "→ $qrPct%",
+                    modifier = Modifier.weight(1f)
+                )
+                CanteenSoftKpiCard(
+                    value = "${stats.manualCount}",
+                    label = strings.methodStatManual,
+                    icon = Icons.Rounded.TouchApp,
+                    pastelBg = CanteenSoftColors.PeachSoft,
+                    accentColor = CanteenSoftColors.OrangeSecondary,
+                    trendText = "→ $manualPct%",
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         // 7. Consommation par classe Card
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = CanteenSoftColors.CardWhite,
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 10.dp,
-                    shape = RoundedCornerShape(26.dp),
-                    ambientColor = CanteenSoftColors.SoftWarmShadow,
-                    spotColor = CanteenSoftColors.SubtleNeutralShadow
-                )
+            shadowElevation = 2.dp,
+            border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.padding(if (isPhone) 16.dp else 20.dp),
@@ -794,14 +870,9 @@ fun DetailedStatisticsSection(
         Surface(
             shape = RoundedCornerShape(26.dp),
             color = CanteenSoftColors.CardWhite,
-            modifier = Modifier
-                .fillMaxWidth()
-                .shadow(
-                    elevation = 10.dp,
-                    shape = RoundedCornerShape(26.dp),
-                    ambientColor = CanteenSoftColors.SoftWarmShadow,
-                    spotColor = CanteenSoftColors.SubtleNeutralShadow
-                )
+            shadowElevation = 2.dp,
+            border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft),
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier.padding(if (isPhone) 16.dp else 20.dp),

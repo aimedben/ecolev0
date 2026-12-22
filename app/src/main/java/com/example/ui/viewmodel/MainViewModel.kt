@@ -79,6 +79,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -194,6 +195,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val licenseStatus: StateFlow<LicenseStatus> = licenseManager.status
 
+    private val _quickAccessBypass = MutableStateFlow(false)
+    val quickAccessBypass: StateFlow<Boolean> = _quickAccessBypass.asStateFlow()
+
     val castState: StateFlow<CastConnectionState> = tvCastManager.state
     val tvReceiverListening: StateFlow<Boolean> = tvReceiverServer.isListening
     val voiceAvailability: StateFlow<VoiceAvailability> = voicePlayer.availability
@@ -290,7 +294,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var autoReturnJob: Job? = null
     private var tvOverlayClearJob: Job? = null
     private val isCheckInDispatching = AtomicBoolean(false)
-    private val checkInConsensus = CheckInFrameConsensus()
+    private val checkInConsensus = CheckInFrameConsensus(
+        unknownStreakThreshold = 4,
+        strongMarginDelta = 0.06f,
+        minStrongMarginOverRunnerUp = 0.045f,
+        maxGapBetweenFramesMs = 2_800L
+    )
 
     @Volatile
     private var cachedActiveStudentCount: Int = 0
@@ -335,7 +344,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             attendanceRatePercent = rate,
             rows = rows
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
         HistorySummary(todayKey, 0, 0, 0, emptyList())
@@ -360,7 +369,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             DailyTrendPoint(dayLabel = label, count = countsByDate[key] ?: 0)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val classDistribution: StateFlow<List<ClassShareSlice>> = combine(
         students,
@@ -389,7 +398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 colorHex = levelPalette[level] ?: 0xFFEA580CL
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _backups = MutableStateFlow<List<LocalBackupSummary>>(emptyList())
     val backups: StateFlow<List<LocalBackupSummary>> = _backups.asStateFlow()
@@ -528,8 +537,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun enterQuickAccess() {
+        _quickAccessBypass.value = true
+    }
+
     private fun requireActiveLicense(): Boolean {
-        if (licenseManager.isLicenseActive()) return true
+        if (licenseManager.isLicenseActive() || _quickAccessBypass.value) return true
         _snackbarMessage.value = currentStrings().licenseLockedActionSnackbar
         return false
     }
@@ -664,12 +677,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = badgeCode.trim()
         viewModelScope.launch {
             try {
-                val inMemoryStudent = students.value.firstOrNull { stu ->
-                    stu.isActive && (
-                        stu.badgeCode.equals(trimmed, ignoreCase = true) ||
-                            stu.studentUid.equals(trimmed, ignoreCase = true)
-                        )
-                }
+                val activeStudents = students.value.filter { it.isActive }
+                val inMemoryStudent = com.example.ui.screens.resolveStudentByQrCode(trimmed, activeStudents)
                 val student = inMemoryStudent ?: repository.getStudentByBadgeCode(trimmed)
                 if (student != null) {
                     processStudentCheckIn(student, method = "QR_BADGE")
@@ -1310,14 +1319,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         else -> strings.mealsDayThursday
     }
 
-    fun saveSchoolSetup(schoolName: String, language: String) {
+    fun saveSchoolSetup(schoolName: String, language: String, directorName: String = "") {
         val updated = settings.value.copy(
             schoolName = schoolName.trim(),
+            directorName = directorName.trim(),
             schoolSetupCompleted = true,
             language = language,
             voiceAssistantLanguage = if (language.equals("AR", ignoreCase = true)) "AR" else settings.value.voiceAssistantLanguage
         )
         saveSettings(updated)
+    }
+
+    fun completeFirstTimeSetup(
+        schoolName: String,
+        directorName: String,
+        adminPin: String,
+        language: String,
+        onDone: () -> Unit = {}
+    ) {
+        val cleanSchool = schoolName.trim()
+        val cleanDirector = directorName.trim()
+        val cleanPin = AdminPinHasher.normalizePin(adminPin)
+        val pendingUpload = _dualDbUploadState.value
+
+        viewModelScope.launch {
+            if (cleanPin.isNotEmpty() && AdminPinHasher.isValidNewPin(cleanPin)) {
+                val nextHash = AdminPinHasher.hashPin(cleanPin)
+                _adminPinHash.value = nextHash
+                repository.saveAdminPinHash(nextHash)
+            }
+
+            if (pendingUpload.hasAnyValidDb) {
+                val result = runCatching {
+                    repository.applyInspectedDualDatabase(pendingUpload)
+                }.getOrNull()
+                refreshAndWarmFaceCache()
+                _dualDbUploadState.value = DualDbUploadInspection()
+                applyDualDbImportSnackbar(result, onFallbackPicker = null)
+            }
+
+            val updated = settings.value.copy(
+                schoolName = cleanSchool,
+                directorName = cleanDirector,
+                schoolSetupCompleted = true,
+                language = language,
+                voiceAssistantLanguage = if (language.equals("AR", ignoreCase = true)) "AR" else settings.value.voiceAssistantLanguage
+            )
+            repository.saveSettings(updated)
+            tvCastManager.updateLanguage(updated.language)
+            _currentTime.value = formatTimeNow()
+            _currentShortDate.value = formatShortDate(updated.language)
+            _currentFullDate.value = formatFullDate(updated.language)
+            tvCastManager.updateTvSnapshot(
+                buildTvSnapshot(currentSettings = updated, activeEvent = _activeTvOverlayEvent.value),
+                pushToActiveCast = true
+            )
+            onDone()
+        }
     }
 
     fun setLanguageSilently(language: String) {

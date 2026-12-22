@@ -3,6 +3,7 @@ package com.example.ui.screens.absence
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,11 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -33,11 +36,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,11 +70,6 @@ import com.example.data.local.entity.absence.AbsenceRecordEntity
 import com.example.data.local.entity.absence.AbsenceStatus
 import com.example.data.local.entity.absence.LateRecordEntity
 import com.example.data.local.entity.absence.SessionEntity
-import com.example.ui.theme.ErrorRedBgSoft
-import com.example.ui.theme.ErrorRedDark
-import com.example.ui.theme.WarningOrangeBgSoft
-import com.example.ui.theme.WarningOrangeDark
-import com.example.ui.theme.WarningOrangeMid
 import java.util.Calendar
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -88,6 +89,8 @@ fun LateTrackingScreen(
     onOpenStudent: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAbsenceStrings.current
+    val x = LocalAbsenceExtraStrings.current
     var showAddDialog by remember { mutableStateOf(false) }
     var preselectedStudent by remember { mutableStateOf<StudentEntity?>(null) }
     var preselectedSession by remember { mutableStateOf<SessionEntity?>(null) }
@@ -135,8 +138,24 @@ fun LateTrackingScreen(
             .sortedByDescending { it.third.size }
     }
 
+    val purpleChipColors = FilterChipDefaults.filterChipColors(
+        selectedContainerColor = AbsColors.PurplePrimary,
+        selectedLabelColor = Color.White,
+        selectedLeadingIconColor = Color.White,
+        containerColor = AbsColors.CardWhite,
+        labelColor = AbsColors.TextPrimary
+    )
+    val purpleChipBorder = FilterChipDefaults.filterChipBorder(
+        enabled = true,
+        selected = false,
+        borderColor = AbsColors.LavenderBorder,
+        selectedBorderColor = AbsColors.PurplePrimary
+    )
+
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(AbsColors.LavenderBg),
         containerColor = Color.Transparent,
         floatingActionButton = {
             FloatingActionButton(
@@ -145,14 +164,17 @@ fun LateTrackingScreen(
                     preselectedSession = activeSession
                     showAddDialog = true
                 },
-                containerColor = WarningOrangeDark,
+                shape = RoundedCornerShape(18.dp),
+                containerColor = AbsColors.PurplePrimary,
                 contentColor = Color.White,
                 modifier = Modifier.testTag("add_late_fab")
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Enregistrer un retard")
+                Icon(Icons.Rounded.Add, contentDescription = x.lateAddDesc)
             }
         }
     ) { innerPadding ->
+        Box(modifier = Modifier.fillMaxSize()) {
+        AbsPurpleWaveBackdrop(modifier = Modifier.fillMaxSize())
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -171,115 +193,187 @@ fun LateTrackingScreen(
 
             if (enabledSessions.isNotEmpty()) {
                 item {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         enabledSessions.forEach { session ->
+                            val isSelected = activeSession?.id == session.id
                             FilterChip(
-                                selected = activeSession?.id == session.id,
+                                selected = isSelected,
                                 onClick = { onSessionChange(session.id) },
-                                label = { Text("${session.code} (${session.startTimeFormatted})") }
+                                label = {
+                                    Text(
+                                        "${session.code} • ${session.startTimeFormatted}",
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 12.sp
+                                    )
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = purpleChipColors,
+                                border = if (isSelected) null else purpleChipBorder,
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
                 }
             }
 
-            // KPI Summary row
+            // KPI Summary row matching the vibrant gradient tiles of the reference dashboard
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    LateStatCard("Aujourd'hui", "${todayLates.size}", WarningOrangeDark, Modifier.weight(1f))
-                    LateStatCard("7 jours", "$weekCount", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                    LateStatCard("Ce mois", "$monthCount", ErrorRedDark, Modifier.weight(1f))
+                    LateStatCard(
+                        label = x.lateStatToday,
+                        value = "${todayLates.size}",
+                        icon = Icons.Outlined.Schedule,
+                        gradient = AbsColors.OrangeTileGradient,
+                        iconTint = AbsColors.OrangeDark,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LateStatCard(
+                        label = x.lateStatWeek,
+                        value = "$weekCount",
+                        icon = Icons.Rounded.CalendarToday,
+                        gradient = AbsColors.PurpleTileGradient,
+                        iconTint = AbsColors.PurplePrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LateStatCard(
+                        label = x.lateStatMonth,
+                        value = "$monthCount",
+                        icon = Icons.Rounded.Warning,
+                        gradient = AbsColors.RedTileGradient,
+                        iconTint = AbsColors.RedDark,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 
             // Class filter chips
             if (classes.isNotEmpty()) {
                 item {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FilterChip(
                             selected = classFilter == null,
                             onClick = { classFilter = null },
-                            label = { Text("Toutes classes") }
+                            label = { Text(s.allClasses, fontSize = 12.sp) },
+                            shape = RoundedCornerShape(50),
+                            colors = purpleChipColors,
+                            border = if (classFilter == null) null else purpleChipBorder,
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
-                        classes.take(8).forEach { cls ->
+                        classes.forEach { cls ->
+                            val isSelected = classFilter == cls.name
                             FilterChip(
-                                selected = classFilter == cls.name,
-                                onClick = { classFilter = if (classFilter == cls.name) null else cls.name },
-                                label = { Text(cls.name) }
+                                selected = isSelected,
+                                onClick = { classFilter = if (isSelected) null else cls.name },
+                                label = { Text(cls.name, fontSize = 12.sp) },
+                                shape = RoundedCornerShape(50),
+                                colors = purpleChipColors,
+                                border = if (isSelected) null else purpleChipBorder,
+                                modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Convert Absent -> Late quick section
+            // Convert Absent -> Late quick section (Purple Soft UI card, no jarring orange button)
             if (absentsTodayForConversion.isNotEmpty() && activeSession != null) {
                 item {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = ErrorRedBgSoft.copy(alpha = 0.6f),
-                        border = BorderStroke(1.dp, ErrorRedDark.copy(alpha = 0.25f)),
+                        shape = RoundedCornerShape(20.dp),
+                        color = AbsColors.LavenderSurface,
+                        border = BorderStroke(1.dp, AbsColors.LavenderBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(
-                                    Icons.Rounded.SwapHoriz,
-                                    contentDescription = null,
-                                    tint = ErrorRedDark,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = "Absents à convertir en retard (${absentsTodayForConversion.size})",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ErrorRedDark
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(AbsColors.PurpleSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.SwapHoriz,
+                                        contentDescription = null,
+                                        tint = AbsColors.PurplePrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = String.format(s.locale, x.lateConvertSectionTitleFmt, absentsTodayForConversion.size),
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = AbsColors.TextPrimary
+                                    )
+                                    Text(
+                                        text = x.lateConvertSectionSubtitle,
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                        color = AbsColors.TextSecondary
+                                    )
+                                }
                             }
-                            Text(
-                                text = "Convertir met à jour l'appel et annule automatiquement le SMS d'absence en attente.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                             absentsTodayForConversion.forEach { rec ->
                                 val stu = studentsById[rec.studentId]
                                 Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.surface,
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = AbsColors.CardWhite,
+                                    border = BorderStroke(1.dp, AbsColors.LavenderBorder),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .background(AbsColors.RedSoft),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = rec.studentName.take(2).uppercase(),
+                                                color = AbsColors.RedDark,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 12.sp
+                                            )
+                                        }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = rec.studentName,
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 fontWeight = FontWeight.Bold,
+                                                color = AbsColors.TextPrimary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = rec.className,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = AbsColors.TextSecondary
                                             )
                                         }
                                         Button(
@@ -290,13 +384,17 @@ fun LateTrackingScreen(
                                                     showAddDialog = true
                                                 }
                                             },
-                                            colors = ButtonDefaults.buttonColors(containerColor = WarningOrangeDark),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = AbsColors.PurplePrimary,
+                                                contentColor = Color.White
+                                            ),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
                                                 .testTag("convert_absent_btn_${rec.studentId}")
                                         ) {
-                                            Text("Absent → Retard", fontSize = 12.sp)
+                                            Text(x.lateConvertBtn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -308,41 +406,80 @@ fun LateTrackingScreen(
 
             // Today's late list
             item {
-                Text(
-                    text = "Retards du ${AbsenceAnalytics.formatDateFrench(selectedDateKey)} (${todayLates.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = String.format(s.locale, x.lateListTitleFmt, s.formatDateKey(selectedDateKey), todayLates.size),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = AbsColors.TextPrimary
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = AbsColors.PurpleTint,
+                        border = BorderStroke(1.dp, AbsColors.LavenderBorder)
+                    ) {
+                        Text(
+                            text = String.format(s.locale, x.lateToleranceBadgeFmt, toleranceMinutes),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = AbsColors.PurpleDark,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
             }
 
             if (todayLates.isEmpty()) {
                 item {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(24.dp),
+                        color = AbsColors.CardWhite,
+                        border = BorderStroke(1.dp, AbsColors.LavenderBorder),
+                        shadowElevation = 4.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(24.dp),
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 32.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                Icons.Outlined.Schedule,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(32.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(74.dp)
+                                    .clip(CircleShape)
+                                    .background(AbsColors.LavenderSurface),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(CircleShape)
+                                        .background(AbsColors.PurpleSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Schedule,
+                                        contentDescription = null,
+                                        tint = AbsColors.PurplePrimary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = x.lateEmptyTitle,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = AbsColors.TextPrimary
                             )
                             Text(
-                                text = "Aucun retard enregistré ce jour",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "Tolérance configurée : $toleranceMinutes min",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = x.lateEmptySubtitle,
+                                fontSize = 12.sp,
+                                color = AbsColors.TextSecondary,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
                         }
                     }
@@ -351,11 +488,13 @@ fun LateTrackingScreen(
                 items(todayLates, key = { it.id }) { late ->
                     val sessionLabel = sessions.firstOrNull { it.id == late.sessionId }?.code ?: "S${late.sessionId}"
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(20.dp),
+                        color = AbsColors.CardWhite,
+                        border = BorderStroke(1.dp, AbsColors.LavenderBorder),
+                        shadowElevation = 3.dp,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
                             .clickable { onOpenStudent(late.studentId) }
                     ) {
                         Row(
@@ -365,45 +504,53 @@ fun LateTrackingScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .background(WarningOrangeBgSoft),
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(AbsColors.OrangeSoft),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "+${late.minutesLate}'",
-                                    color = WarningOrangeDark,
+                                    color = AbsColors.OrangeDark,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 13.sp
                                 )
                             }
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = late.studentName,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
+                                    color = AbsColors.TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "${late.className} • Séance $sessionLabel • Arrivée ${late.arrivalTimeFormatted}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = String.format(s.locale, x.lateRowMetaFmt, late.className, sessionLabel, late.arrivalTimeFormatted),
+                                    fontSize = 12.sp,
+                                    color = AbsColors.TextSecondary
                                 )
                                 if (late.observation.isNotBlank()) {
                                     Text(
                                         text = late.observation,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        fontSize = 12.sp,
+                                        color = AbsColors.TextPrimary
                                     )
                                 }
                                 if (late.convertedFromAbsent) {
-                                    Text(
-                                        text = "Converti depuis une absence",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = WarningOrangeDark
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = AbsColors.BlueSoft,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = x.lateConvertedBadge,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AbsColors.BlueDark,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -419,45 +566,58 @@ fun LateTrackingScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = ErrorRedDark, modifier = Modifier.size(20.dp))
+                        Icon(
+                            Icons.Rounded.Warning,
+                            contentDescription = null,
+                            tint = AbsColors.RedDark,
+                            modifier = Modifier.size(20.dp)
+                        )
                         Text(
-                            text = "Retards répétés ce mois (${repeatLateStudents.size})",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            text = String.format(s.locale, x.lateRepeatTitleFmt, repeatLateStudents.size),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = AbsColors.TextPrimary
                         )
                     }
                 }
                 items(repeatLateStudents, key = { it.first }) { (stuId, name, records) ->
                     val totalMin = records.sumOf { it.minutesLate }
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, WarningOrangeMid.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(16.dp),
+                        color = AbsColors.CardWhite,
+                        border = BorderStroke(1.dp, AbsColors.RedSolid.copy(alpha = 0.25f)),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
                             .clickable { onOpenStudent(stuId) }
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    name,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = AbsColors.TextPrimary
+                                )
                                 Text(
                                     text = records.first().className,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontSize = 12.sp,
+                                    color = AbsColors.TextSecondary
                                 )
                             }
                             StatusPillBadge(
-                                colors = StatusColors(WarningOrangeDark, WarningOrangeBgSoft, WarningOrangeMid, ""),
-                                label = "${records.size} retards ($totalMin min)"
+                                colors = StatusColors(AbsColors.RedDark, AbsColors.RedSoft, AbsColors.RedSolid, ""),
+                                label = String.format(s.locale, x.lateRepeatPillFmt, records.size, totalMin)
                             )
                         }
                     }
                 }
             }
+        }
         }
     }
 
@@ -481,22 +641,47 @@ fun LateTrackingScreen(
 private fun LateStatCard(
     label: String,
     value: String,
-    accent: Color,
+    icon: ImageVector,
+    gradient: androidx.compose.ui.graphics.Brush,
+    iconTint: Color,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        shadowElevation = 5.dp,
         modifier = modifier
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(gradient, RoundedCornerShape(22.dp))
+                .padding(horizontal = 10.dp, vertical = 14.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text(value, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = accent)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = label, tint = iconTint, modifier = Modifier.size(19.dp))
+                }
+                Text(value, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                Text(
+                    label,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White.copy(alpha = 0.94f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -512,6 +697,8 @@ private fun RecordLateDialog(
     onDismiss: () -> Unit,
     onConfirm: (StudentEntity, SessionEntity, Int, String) -> Unit
 ) {
+    val s = LocalAbsenceStrings.current
+    val x = LocalAbsenceExtraStrings.current
     val nowCal = remember { Calendar.getInstance() }
     var search by remember { mutableStateOf("") }
     var selectedStudent by remember { mutableStateOf(initialStudent) }
@@ -534,111 +721,165 @@ private fun RecordLateDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Enregistrer un retard", fontWeight = FontWeight.Bold) },
+        containerColor = AbsColors.CardWhite,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(x.lateDialogTitle, fontWeight = FontWeight.ExtraBold, color = AbsColors.TextPrimary)
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (selectedStudent == null) {
                     OutlinedTextField(
                         value = search,
                         onValueChange = { search = it },
-                        placeholder = { Text("Rechercher élève ou classe...") },
-                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        placeholder = { Text(x.searchStudentOrClassPlaceholder, fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = AbsColors.PurplePrimary) },
                         singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AbsColors.PurplePrimary,
+                            unfocusedBorderColor = AbsColors.LavenderBorder
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 160.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .heightIn(max = 170.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         filteredStudents.take(5).forEach { stu ->
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                shape = RoundedCornerShape(12.dp),
+                                color = AbsColors.LavenderBg,
+                                border = BorderStroke(1.dp, AbsColors.LavenderBorder),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
                                     .clickable { selectedStudent = stu }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(stu.displayFullName, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Text(
+                                        stu.displayFullName,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AbsColors.TextPrimary,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Spacer(Modifier.width(8.dp))
-                                    Text(stu.className, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        stu.className,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = AbsColors.PurplePrimary
+                                    )
                                 }
                             }
                         }
                     }
                 } else {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = WarningOrangeBgSoft,
+                        shape = RoundedCornerShape(14.dp),
+                        color = AbsColors.PurpleSoft,
+                        border = BorderStroke(1.dp, AbsColors.PurpleLight.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(selectedStudent!!.displayFullName, fontWeight = FontWeight.Bold, color = WarningOrangeDark)
-                                Text(selectedStudent!!.className, style = MaterialTheme.typography.bodySmall)
+                                Text(selectedStudent!!.displayFullName, fontWeight = FontWeight.ExtraBold, color = AbsColors.PurpleDeep)
+                                Text(selectedStudent!!.className, fontSize = 12.sp, color = AbsColors.TextSecondary)
                             }
                             if (initialStudent == null) {
                                 IconButton(onClick = { selectedStudent = null }) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Changer d'élève")
+                                    Icon(Icons.Rounded.Close, contentDescription = x.lateChangeStudentDesc, tint = AbsColors.PurpleDeep)
                                 }
                             }
                         }
                     }
                 }
 
-                Text("Séance", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(x.lateSessionLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AbsColors.TextPrimary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     sessions.forEach { s ->
+                        val isSelected = selectedSession.id == s.id
                         FilterChip(
-                            selected = selectedSession.id == s.id,
+                            selected = isSelected,
                             onClick = { selectedSession = s },
-                            label = { Text(s.code) }
+                            label = { Text(s.code, fontSize = 12.sp) },
+                            shape = RoundedCornerShape(50),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AbsColors.PurplePrimary,
+                                selectedLabelColor = Color.White,
+                                containerColor = AbsColors.LavenderBg,
+                                labelColor = AbsColors.TextPrimary
+                            )
                         )
                     }
                 }
 
                 Text(
-                    text = "Heure d'arrivée (début ${selectedSession.startTimeFormatted})",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
+                    text = String.format(s.locale, x.lateArrivalTimeFmt, selectedSession.startTimeFormatted),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AbsColors.TextPrimary
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { arrivalHour = (arrivalHour + 23) % 24 }) { Text("−") }
-                        Text("%02dh".format(arrivalHour), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        TextButton(onClick = { arrivalHour = (arrivalHour + 1) % 24 }) { Text("+") }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AbsColors.LavenderBg,
+                        border = BorderStroke(1.dp, AbsColors.LavenderBorder)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { arrivalHour = (arrivalHour + 23) % 24 }) {
+                                Text("−", fontWeight = FontWeight.Bold, color = AbsColors.PurplePrimary)
+                            }
+                            Text(String.format(s.locale, x.lateHourFmt, arrivalHour), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = AbsColors.TextPrimary)
+                            TextButton(onClick = { arrivalHour = (arrivalHour + 1) % 24 }) {
+                                Text("+", fontWeight = FontWeight.Bold, color = AbsColors.PurplePrimary)
+                            }
+                        }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { arrivalMin = (arrivalMin + 55) % 60 }) { Text("−") }
-                        Text("%02d".format(arrivalMin), fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        TextButton(onClick = { arrivalMin = (arrivalMin + 5) % 60 }) { Text("+") }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AbsColors.LavenderBg,
+                        border = BorderStroke(1.dp, AbsColors.LavenderBorder)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { arrivalMin = (arrivalMin + 55) % 60 }) {
+                                Text("−", fontWeight = FontWeight.Bold, color = AbsColors.PurplePrimary)
+                            }
+                            Text("%02d".format(arrivalMin), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = AbsColors.TextPrimary)
+                            TextButton(onClick = { arrivalMin = (arrivalMin + 5) % 60 }) {
+                                Text("+", fontWeight = FontWeight.Bold, color = AbsColors.PurplePrimary)
+                            }
+                        }
                     }
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (computedLate > 0) AbsColors.PurpleSoft else AbsColors.GreenSoft,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = if (computedLate > 0) "Retard calculé : $computedLate minutes (tolérance $toleranceMinutes min)"
-                        else "Dans la tolérance ($toleranceMinutes min) : 0 min de retard",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (computedLate > 0) WarningOrangeDark else MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = if (computedLate > 0) String.format(s.locale, x.lateComputedFmt, computedLate, toleranceMinutes)
+                        else String.format(s.locale, x.lateWithinToleranceFmt, toleranceMinutes),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (computedLate > 0) AbsColors.PurpleDeep else AbsColors.GreenDark,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
@@ -646,9 +887,14 @@ private fun RecordLateDialog(
                 OutlinedTextField(
                     value = observation,
                     onValueChange = { observation = it },
-                    label = { Text("Motif / observation (optionnel)") },
+                    label = { Text(x.lateMotifLabel, fontSize = 12.sp) },
                     singleLine = false,
                     maxLines = 2,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AbsColors.PurplePrimary,
+                        unfocusedBorderColor = AbsColors.LavenderBorder
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -660,13 +906,22 @@ private fun RecordLateDialog(
                     onConfirm(stu, selectedSession, totalArrival, observation.trim())
                 },
                 enabled = selectedStudent != null,
-                modifier = Modifier.testTag("confirm_late_button")
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AbsColors.PurplePrimary),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("confirm_late_button")
             ) {
-                Text("Enregistrer")
+                Text(s.save, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Annuler") }
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(s.cancel, color = AbsColors.TextSecondary)
+            }
         }
     )
 }

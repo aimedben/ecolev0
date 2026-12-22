@@ -32,7 +32,7 @@ class FaceMatcher(
     private val cryptoManager: BiometricCryptoManager,
     private val modelVersion: String = DEFAULT_MODEL_VERSION,
     private val embeddingDimension: Int = DEFAULT_EMBEDDING_DIMENSION,
-    private val minConfidenceMargin: Float = 0.025f
+    private val minConfidenceMargin: Float = 0.045f
 ) {
     private data class CachedTemplate(
         val faceEnrolledAt: Long,
@@ -103,8 +103,8 @@ class FaceMatcher(
         }
 
         val margin = if (secondBestScore >= 0f) (bestScore - secondBestScore) else 1f
-        val closeToThreshold = bestScore < (threshold + 0.08f)
-        if (secondBestScore >= threshold && margin < minConfidenceMargin && closeToThreshold) {
+        val hasCloseCompetitor = secondBestScore >= (threshold - 0.04f)
+        if (hasCloseCompetitor && margin < minConfidenceMargin && bestScore < 0.96f) {
             return MatchDecision.Uncertain(
                 bestCandidate = winner,
                 confidence = bestScore,

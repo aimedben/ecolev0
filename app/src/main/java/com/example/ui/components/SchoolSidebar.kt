@@ -119,6 +119,7 @@ fun SchoolSidebar(
     isAdminPinConfigured: Boolean = false,
     onOpenAdminPinDialog: () -> Unit = {},
     onSwitchSpace: (() -> Unit)? = null,
+    directorName: String = "",
     modifier: Modifier = Modifier
 ) {
     val strings = LocalHorizonStrings.current
@@ -220,7 +221,7 @@ fun SchoolSidebar(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = strings.directorProfileTitle,
+                                text = directorName.ifBlank { strings.directorProfileTitle },
                                 color = Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,

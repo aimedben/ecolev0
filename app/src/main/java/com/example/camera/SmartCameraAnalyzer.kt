@@ -215,12 +215,11 @@ class SmartCameraAnalyzer(
                                 signalMetrics = signalMetrics
                             )
                         } else {
-                            engine.evaluateQuality(
+                            engine.evaluateLiveCheckIn(
                                 faces = faces,
                                 imageWidth = uprightWidth,
                                 imageHeight = uprightHeight,
-                                signalMetrics = signalMetrics,
-                                requireAllLandmarks = false
+                                signalMetrics = signalMetrics
                             )
                         }
 
@@ -345,7 +344,9 @@ class SmartCameraAnalyzer(
                             val raw = engine.decodeBarcode(imageProxy)?.trim().orEmpty()
                             if (raw.isNotEmpty() &&
                                 (raw.startsWith("HORIZON-", ignoreCase = true) ||
-                                    raw.matches(Regex("^\\d{8,20}$")))
+                                    raw.matches(Regex("^\\d{4,24}$")) ||
+                                    raw.matches(Regex("^(?:id|ref|uid|eleve|badge)\\s*[:=].+", RegexOption.IGNORE_CASE)) ||
+                                    (raw.startsWith("{") && raw.endsWith("}")))
                             ) {
                                 if (canAcceptAnalysis()) {
                                     onQrBadgeScanned(raw)

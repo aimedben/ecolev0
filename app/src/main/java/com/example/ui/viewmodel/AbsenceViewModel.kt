@@ -44,7 +44,16 @@ enum class AbsencePeriodFilter(val label: String) {
     TODAY("Aujourd'hui"),
     WEEK("Cette semaine"),
     MONTH("Ce mois"),
-    CUSTOM("Personnalisée")
+    CUSTOM("Personnalisée");
+
+    fun localizedLabel(isArabic: Boolean): String = if (isArabic) {
+        when (this) {
+            TODAY -> "اليوم"
+            WEEK -> "هذا الأسبوع"
+            MONTH -> "هذا الشهر"
+            CUSTOM -> "فترة مخصصة"
+        }
+    } else label
 }
 
 class AbsenceViewModel(application: Application) : AndroidViewModel(application) {
@@ -235,13 +244,16 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    private fun isArabic(): Boolean = settings.value.language.equals("AR", ignoreCase = true)
+
     fun compute7DayTrend(
         endDateKey: String,
         allClasses: List<SchoolClassEntity>,
         records: List<AbsenceRecordEntity>,
         lates: List<LateRecordEntity>,
         lvlFilter: String?,
-        clsFilter: String?
+        clsFilter: String?,
+        locale: java.util.Locale = if (isArabic()) java.util.Locale("ar", "DZ") else java.util.Locale.FRANCE
     ): List<TrendDayPoint> {
         val scopedNames = allClasses.filter { cls ->
             (lvlFilter == null || AbsenceAnalytics.resolveLevelCode(cls) == lvlFilter) &&
@@ -251,7 +263,8 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
         return AbsenceAnalytics.computeTrend(
             dateKeys = keys,
             records = records.filter { it.className in scopedNames },
-            lateRecords = lates.filter { it.className in scopedNames }
+            lateRecords = lates.filter { it.className in scopedNames },
+            locale = locale
         )
     }
 
@@ -292,8 +305,9 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
     fun computeAtRiskStudents(
         allStudents: List<StudentEntity>,
         records: List<AbsenceRecordEntity>,
-        lates: List<LateRecordEntity>
-    ): List<AtRiskStudentItem> = AbsenceAnalytics.findAtRiskStudents(allStudents, records, lates)
+        lates: List<LateRecordEntity>,
+        arabic: Boolean = isArabic()
+    ): List<AtRiskStudentItem> = AbsenceAnalytics.findAtRiskStudents(allStudents, records, lates, isArabic = arabic)
 
     fun saveRollCall(
         schoolClass: SchoolClassEntity,
@@ -319,12 +333,40 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
                 currentUser = currentUser.value,
                 settings = settings.value
             )
+            val ar = isArabic()
             _snackbarMessage.value = if (validateNow) {
-                "Appel validé pour ${schoolClass.name} (${session.code})."
+                if (ar) "تم تأكيد المناداة لقسم ${schoolClass.name} (${session.code})."
+                else "Appel validé pour ${schoolClass.name} (${session.code})."
             } else {
-                "Brouillon enregistré pour ${schoolClass.name}."
+                if (ar) "تم حفظ المسودة لقسم ${schoolClass.name}."
+                else "Brouillon enregistré pour ${schoolClass.name}."
             }
             onSaved()
+        }
+    }
+
+    fun recordQuickScanAttendance(
+        student: StudentEntity,
+        session: SessionEntity,
+        dateKey: String,
+        targetStatus: String,
+        methodLabel: String
+    ) {
+        viewModelScope.launch {
+            val ar = isArabic()
+            val cls = classes.value.firstOrNull { it.name == student.className }
+            val roster = students.value.filter { it.className == student.className && it.isActive }
+            repository.recordSingleStudentScan(
+                student = student,
+                schoolClass = cls,
+                classStudents = roster,
+                dateKey = dateKey,
+                session = session,
+                targetStatus = targetStatus,
+                methodLabel = methodLabel,
+                currentUser = currentUser.value,
+                isArabic = ar
+            )
         }
     }
 
@@ -337,6 +379,7 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
+            val ar = isArabic()
             val late = repository.recordLateArrival(
                 student = student,
                 session = session,
@@ -344,12 +387,15 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
                 arrivalMinutes = arrivalMinutes,
                 observation = observation,
                 toleranceMinutes = settings.value.lateToleranceMinutes,
-                currentUser = currentUser.value
+                currentUser = currentUser.value,
+                isArabic = ar
             )
             _snackbarMessage.value = if (late.convertedFromAbsent) {
-                "${student.displayFullName} converti d'Absent → Retard (+${late.minutesLate} min)."
+                if (ar) "تم تحويل ${student.displayFullName} من غائب إلى متأخر (+${late.minutesLate} د)."
+                else "${student.displayFullName} converti d'Absent → Retard (+${late.minutesLate} min)."
             } else {
-                "Retard enregistré : ${student.displayFullName} (+${late.minutesLate} min)."
+                if (ar) "تم تسجيل التأخر: ${student.displayFullName} (+${late.minutesLate} د)."
+                else "Retard enregistré : ${student.displayFullName} (+${late.minutesLate} min)."
             }
             onDone()
         }
@@ -357,25 +403,37 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
 
     fun justifyRecord(record: AbsenceRecordEntity, reason: String, documentRef: String) {
         viewModelScope.launch {
-            repository.justifyAbsenceRecord(record, reason, documentRef, currentUser.value)
-            _snackbarMessage.value = "Absence justifiée pour ${record.studentName}."
+            val ar = isArabic()
+            repository.justifyAbsenceRecord(record, reason, documentRef, currentUser.value, isArabic = ar)
+            _snackbarMessage.value = if (ar) {
+                "تم تبرير غياب ${record.studentName}."
+            } else {
+                "Absence justifiée pour ${record.studentName}."
+            }
         }
     }
 
     fun updateParentContact(studentId: Int, phone: String, name: String) {
         viewModelScope.launch {
             repository.updateStudentParentContact(studentId, phone, name, currentUser.value)
-            _snackbarMessage.value = "Contact parent mis à jour."
+            _snackbarMessage.value = if (isArabic()) {
+                "تم تحديث رقم هاتف الولي."
+            } else {
+                "Contact parent mis à jour."
+            }
         }
     }
 
     fun prepareGroupedDailySms(dateKey: String) {
         viewModelScope.launch {
-            val created = repository.prepareGroupedDailySmsForDate(dateKey, students.value, currentUser.value)
+            val ar = isArabic()
+            val created = repository.prepareGroupedDailySmsForDate(dateKey, students.value, currentUser.value, isArabic = ar)
             _snackbarMessage.value = if (created > 0) {
-                "$created SMS groupé(s) ajouté(s) à la file d'attente."
+                if (ar) "تمت إضافة $created رسالة مجمّعة إلى قائمة الانتظار."
+                else "$created SMS groupé(s) ajouté(s) à la file d'attente."
             } else {
-                "Aucun nouveau SMS groupé à générer pour cette date."
+                if (ar) "لا توجد رسائل مجمّعة جديدة لإنشائها لهذا التاريخ."
+                else "Aucun nouveau SMS groupé à générer pour cette date."
             }
         }
     }
@@ -383,22 +441,28 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
     fun sendSmsBatch(items: List<SmsNotificationEntity>) {
         if (items.isEmpty() || _isSendingSms.value) return
         viewModelScope.launch {
+            val ar = isArabic()
             _isSendingSms.value = true
-            val outcome = repository.sendSelectedSms(items, currentUser.value)
+            val outcome = repository.sendSelectedSms(items, currentUser.value, isArabic = ar)
             _isSendingSms.value = false
             val errSuffix = if (!outcome.lastError.isNullOrBlank()) " (${outcome.lastError})" else ""
-            _snackbarMessage.value = "SMS : ${outcome.sentCount} envoyé(s), ${outcome.failedCount} échec(s), ${outcome.cancelledCount} annulé(s)$errSuffix."
+            _snackbarMessage.value = if (ar) {
+                "SMS: ${outcome.sentCount} مرسلة، ${outcome.failedCount} فاشلة، ${outcome.cancelledCount} ملغاة$errSuffix."
+            } else {
+                "SMS : ${outcome.sentCount} envoyé(s), ${outcome.failedCount} échec(s), ${outcome.cancelledCount} annulé(s)$errSuffix."
+            }
         }
     }
 
     fun retrySms(sms: SmsNotificationEntity) {
         viewModelScope.launch {
+            val ar = isArabic()
             _isSendingSms.value = true
-            val res = repository.retrySms(sms, currentUser.value)
+            val res = repository.retrySms(sms, currentUser.value, isArabic = ar)
             _isSendingSms.value = false
             _snackbarMessage.value = when (res) {
-                is SmsSendResult.Sent -> "SMS envoyé à ${sms.studentName}."
-                is SmsSendResult.Failed -> "Échec d'envoi : ${res.reason}"
+                is SmsSendResult.Sent -> if (ar) "تم إرسال الرسالة إلى ${sms.studentName}." else "SMS envoyé à ${sms.studentName}."
+                is SmsSendResult.Failed -> if (ar) "فشل الإرسال: ${res.reason}" else "Échec d'envoi : ${res.reason}"
                 is SmsSendResult.Cancelled -> res.reason
             }
         }
@@ -406,8 +470,42 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
 
     fun cancelSms(sms: SmsNotificationEntity) {
         viewModelScope.launch {
-            repository.cancelSms(sms, currentUser.value)
-            _snackbarMessage.value = "SMS annulé."
+            val ar = isArabic()
+            repository.cancelSms(sms, currentUser.value, isArabic = ar)
+            _snackbarMessage.value = if (ar) "تم إلغاء الرسالة." else "SMS annulé."
+        }
+    }
+
+    fun sendCustomSmsBatch(
+        selectedStudents: List<StudentEntity>,
+        messageTemplate: String,
+        eventLabel: String,
+        sendImmediately: Boolean,
+        dateKey: String = _selectedDateKey.value,
+        isArabicMessage: Boolean = isArabic()
+    ) {
+        if (selectedStudents.isEmpty() || messageTemplate.isBlank() || _isSendingSms.value) return
+        viewModelScope.launch {
+            val ar = isArabicMessage
+            if (sendImmediately) _isSendingSms.value = true
+            val (createdCount, outcome) = repository.queueAndSendCustomSms(
+                students = selectedStudents,
+                messageTemplate = messageTemplate,
+                dateKey = dateKey,
+                eventLabel = eventLabel,
+                sendImmediately = sendImmediately,
+                currentUser = currentUser.value,
+                isArabic = ar
+            )
+            if (sendImmediately) _isSendingSms.value = false
+            _snackbarMessage.value = if (outcome != null) {
+                val errSuffix = if (!outcome.lastError.isNullOrBlank()) " (${outcome.lastError})" else ""
+                if (ar) "رسالة مخصصة: ${outcome.sentCount} مرسلة، ${outcome.failedCount} فاشلة$errSuffix."
+                else "SMS personnalisé : ${outcome.sentCount} envoyé(s), ${outcome.failedCount} échec(s)$errSuffix."
+            } else {
+                if (ar) "تمت إضافة $createdCount رسالة مخصصة إلى قائمة الانتظار."
+                else "$createdCount SMS personnalisé(s) ajouté(s) à la file d'attente."
+            }
         }
     }
 
@@ -420,73 +518,95 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
     fun saveSession(session: SessionEntity) {
         viewModelScope.launch {
             repository.upsertSession(session)
-            _snackbarMessage.value = "Séance ${session.code} enregistrée."
+            _snackbarMessage.value = if (isArabic()) "تم حفظ الحصة ${session.code}." else "Séance ${session.code} enregistrée."
         }
     }
 
     fun deleteSession(session: SessionEntity) {
         viewModelScope.launch {
             repository.deleteSession(session)
-            _snackbarMessage.value = "Séance supprimée."
+            _snackbarMessage.value = if (isArabic()) "تم حذف الحصة." else "Séance supprimée."
+        }
+    }
+
+    fun resetSessionsToDefault() {
+        viewModelScope.launch {
+            repository.resetSessionsToDefault()
+            _snackbarMessage.value = if (isArabic()) {
+                "تم استرجاع التوقيت الافتراضي (08:00–12:00 / 13:30–17:30)."
+            } else {
+                "Horaires par défaut appliqués (08:00–12:00 / 13:30–17:30)."
+            }
         }
     }
 
     fun saveLevel(level: LevelEntity) {
         viewModelScope.launch {
             repository.upsertLevel(level)
-            _snackbarMessage.value = "Niveau ${level.code} enregistré."
+            _snackbarMessage.value = if (isArabic()) "تم حفظ المستوى ${level.code}." else "Niveau ${level.code} enregistré."
         }
     }
 
     fun deleteLevel(level: LevelEntity) {
         viewModelScope.launch {
             repository.deleteLevel(level)
-            _snackbarMessage.value = "Niveau supprimé."
+            _snackbarMessage.value = if (isArabic()) "تم حذف المستوى." else "Niveau supprimé."
         }
     }
 
     fun saveSchoolYear(year: SchoolYearEntity) {
         viewModelScope.launch {
             repository.upsertSchoolYear(year)
-            _snackbarMessage.value = "Année scolaire ${year.label} enregistrée."
+            _snackbarMessage.value = if (isArabic()) "تم حفظ السنة الدراسية ${year.label}." else "Année scolaire ${year.label} enregistrée."
         }
     }
 
     fun saveTemplate(template: NotificationTemplateEntity) {
         viewModelScope.launch {
             repository.upsertTemplate(template)
-            _snackbarMessage.value = "Modèle SMS mis à jour."
+            _snackbarMessage.value = if (isArabic()) "تم تحديث نموذج الرسالة." else "Modèle SMS mis à jour."
         }
     }
 
     fun saveUser(user: AppUserEntity) {
         viewModelScope.launch {
             repository.upsertUser(user)
-            _snackbarMessage.value = "Utilisateur ${user.displayName} enregistré."
+            _snackbarMessage.value = if (isArabic()) "تم حفظ المستخدم ${user.displayName}." else "Utilisateur ${user.displayName} enregistré."
         }
     }
 
     fun deleteUser(user: AppUserEntity) {
         viewModelScope.launch {
+            val ar = isArabic()
             if (user.id == 1) {
-                _snackbarMessage.value = "Impossible de supprimer le compte Directeur principal."
+                _snackbarMessage.value = if (ar) {
+                    "لا يمكن حذف حساب المدير الرئيسي."
+                } else {
+                    "Impossible de supprimer le compte Directeur principal."
+                }
                 return@launch
             }
             repository.deleteUser(user)
-            _snackbarMessage.value = "Utilisateur supprimé."
+            _snackbarMessage.value = if (ar) "تم حذف المستخدم." else "Utilisateur supprimé."
         }
     }
 
     fun exportCsvToUri(uri: Uri) {
         viewModelScope.launch {
+            val ar = isArabic()
             val csv = AbsenceExportHelper.buildAbsencesCsv(allRecords.value, allLateRecords.value)
             val ok = AbsenceExportHelper.writeCsvToUri(getApplication(), uri, csv)
-            _snackbarMessage.value = if (ok) "Export CSV enregistré." else "Échec de l'export CSV."
+            _snackbarMessage.value = if (ok) {
+                if (ar) "تم حفظ ملف CSV بنجاح." else "Export CSV enregistré."
+            } else {
+                if (ar) "فشل تصدير ملف CSV." else "Échec de l'export CSV."
+            }
         }
     }
 
     fun exportPdfToUri(uri: Uri) {
         viewModelScope.launch {
+            val ar = isArabic()
             val range = activeDateRange()
             val kpis = computeKpisForCurrentScope(
                 allClasses = classes.value,
@@ -509,17 +629,22 @@ class AbsenceViewModel(application: Application) : AndroidViewModel(application)
                 user = currentUser.value
             )
             val levelSummaries = buildLevelSummaries(levels.value, classCards)
-            val atRisk = computeAtRiskStudents(students.value, allRecords.value, allLateRecords.value)
+            val atRisk = computeAtRiskStudents(students.value, allRecords.value, allLateRecords.value, arabic = ar)
+            val locale = if (ar) java.util.Locale("ar", "DZ") else java.util.Locale.FRANCE
             val ok = AbsenceExportHelper.writeSummaryPdfToUri(
                 context = getApplication(),
                 uri = uri,
                 schoolName = settings.value.schoolName,
-                periodLabel = "${AbsenceAnalytics.formatDateFrench(range.first)} – ${AbsenceAnalytics.formatDateFrench(range.second)}",
+                periodLabel = "${AbsenceAnalytics.formatDate(range.first, locale)} – ${AbsenceAnalytics.formatDate(range.second, locale)}",
                 kpis = kpis,
                 levelSummaries = levelSummaries,
                 atRisk = atRisk
             )
-            _snackbarMessage.value = if (ok) "Rapport PDF exporté." else "Échec de l'export PDF."
+            _snackbarMessage.value = if (ok) {
+                if (ar) "تم تصدير تقرير PDF بنجاح." else "Rapport PDF exporté."
+            } else {
+                if (ar) "فشل تصدير تقرير PDF." else "Échec de l'export PDF."
+            }
         }
     }
 }

@@ -100,43 +100,31 @@ fun ClassesScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            if (isPhone) {
-                CanteenWaveHeader(
-                    title = strings.classesTitle,
-                    subtitle = "${classes.size} classes",
-                    icon = Icons.Rounded.Class,
-                    applyStatusBarPadding = true,
-                    onIconClick = onOpenMenu,
-                    iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.classesTitle,
-                    trailingActions = {
-                        CanteenHeaderActionButton(
-                            icon = Icons.Rounded.Add,
-                            contentDescription = strings.addClassButton,
-                            onClick = { showAddDialog = true },
-                            testTag = "add_class_header_button"
-                        )
-                    }
-                )
-            }
+            CanteenWaveHeader(
+                title = strings.classesTitle,
+                subtitle = "${classes.size} classes",
+                icon = Icons.Rounded.Class,
+                applyStatusBarPadding = true,
+                onIconClick = if (isPhone) onOpenMenu else null,
+                iconContentDescription = if (isPhone && onOpenMenu != null) strings.mainMenuDesc else strings.classesTitle,
+                trailingActions = {
+                    CanteenHeaderActionButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = strings.addClassButton,
+                        onClick = { showAddDialog = true },
+                        testTag = "add_class_header_button"
+                    )
+                }
+            )
 
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
                     .padding(horizontal = hPad)
-                    .padding(top = if (isPhone) 4.dp else vPad, bottom = 0.dp),
+                    .padding(top = 6.dp, bottom = 0.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isPhone) 12.dp else 16.dp)
             ) {
-                if (!isPhone) {
-                    Text(
-                        text = strings.classesTitle,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
 
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = if (isPhone) 280.dp else 240.dp),

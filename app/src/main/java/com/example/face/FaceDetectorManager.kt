@@ -26,10 +26,10 @@ class FaceDetectorManager {
         .build()
 
     private val accurateOptions = FaceDetectorOptions.Builder()
-        .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
+        .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
         .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
         .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
-        .setMinFaceSize(0.09f)
+        .setMinFaceSize(0.10f)
         .build()
 
     val liveDetector: FaceDetector by lazy {

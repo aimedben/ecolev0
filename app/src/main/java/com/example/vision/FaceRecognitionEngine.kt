@@ -1,11 +1,13 @@
 package com.example.vision
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.Rect
+import android.graphics.Shader
 import androidx.camera.core.ImageProxy
 import com.example.data.local.entity.StudentEntity
 import com.example.data.security.BiometricCryptoManager
@@ -181,8 +183,12 @@ object FaceCropNormalizer {
             postScale(scale, scale)
             postTranslate(outSize * 0.5f, outSize * 0.5f)
         }
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        Canvas(aligned).drawBitmap(source, matrix, paint)
+        val shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        shader.setLocalMatrix(matrix)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            this.shader = shader
+        }
+        Canvas(aligned).drawRect(0f, 0f, outSize.toFloat(), outSize.toFloat(), paint)
         return aligned to geom
     }
 }
@@ -352,12 +358,36 @@ class GeometricLuminanceEmbeddingModel : FaceEmbeddingModel {
             }
         }
 
+        // Remove global mean and dampen linear left-right illumination tilt (side-window glare)
+        // so side-lit faces match evenly-lit frontal enrollments while preserving facial structure.
         val mean = sum / vals.size
+        for (i in vals.indices) {
+            vals[i] = vals[i] - mean
+        }
+        val halfGrid = (gridSize - 1) * 0.5f
+        var xySum = 0f
+        var xxSum = 0f
+        for (gy in 0 until gridSize) {
+            for (gx in 0 until gridSize) {
+                val xCentered = gx - halfGrid
+                xySum += xCentered * vals[gy * gridSize + gx]
+                xxSum += xCentered * xCentered
+            }
+        }
+        if (xxSum > 1e-4f) {
+            val tiltSlope = (xySum / xxSum) * 0.72f
+            for (gy in 0 until gridSize) {
+                for (gx in 0 until gridSize) {
+                    val xCentered = gx - halfGrid
+                    val idx = gy * gridSize + gx
+                    vals[idx] -= tiltSlope * xCentered
+                }
+            }
+        }
+
         var variance = 0f
         for (i in vals.indices) {
-            val d = vals[i] - mean
-            vals[i] = d
-            variance += d * d
+            variance += vals[i] * vals[i]
         }
         val std = sqrt((variance / vals.size).coerceAtLeast(1e-5f))
         for (i in vals.indices) {
@@ -424,6 +454,21 @@ class FaceRecognitionEngine(
             faces = inputs,
             signal = signalMetrics,
             requireAllLandmarks = requireAllLandmarks
+        )
+    }
+
+    fun evaluateLiveCheckIn(
+        faces: List<Face>,
+        imageWidth: Int,
+        imageHeight: Int,
+        signalMetrics: FrameSignalMetrics? = null
+    ): FaceQualityEvaluation {
+        val inputs: List<FaceGeometryInput> = faces.map { face ->
+            FaceQualityAnalyzer.fromMlKitFace(face, imageWidth, imageHeight)
+        }
+        return qualityAnalyzer.evaluateLiveCheckIn(
+            faces = inputs,
+            signal = signalMetrics
         )
     }
 

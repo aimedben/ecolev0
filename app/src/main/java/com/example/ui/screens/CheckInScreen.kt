@@ -56,14 +56,18 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Cameraswitch
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FaceRetouchingNatural
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Stop
@@ -90,6 +94,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,8 +130,15 @@ import com.example.face.ScannerState
 import com.example.face.ScannerUiSnapshot
 import com.example.metrics.PerformanceMetricsTracker
 import com.example.ui.components.BiometricHolographicOverlay
+import com.example.ui.components.CanteenHeaderActionButton
+import com.example.ui.components.CanteenSoftColors
+import com.example.ui.components.CanteenWaveHeader
 import com.example.ui.components.CastStatusButton
+import com.example.ui.components.CheckInInputMode
+import com.example.ui.components.CheckInModeSelectorBar
 import com.example.ui.components.LightScreenBackdrop
+import com.example.ui.components.ManualCheckInInlinePanel
+import com.example.ui.components.QrLiveViewfinderOverlay
 import com.example.ui.components.ResultSunbeamBackdrop
 import com.example.ui.components.ResultTone
 import com.example.ui.components.StudentAvatar
@@ -194,9 +206,13 @@ fun CheckInScreen(
     onOpenMealsManager: () -> Unit = {},
     onQuickEditMealDay: (Int) -> Unit = {},
     onIdleBack: () -> Unit = {},
+    onOpenMenu: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showSupervisorSheet by remember { mutableStateOf(false) }
+    var inputMode by rememberSaveable { mutableStateOf(CheckInInputMode.FACIAL) }
+    var qrUseFrontCamera by rememberSaveable { mutableStateOf(false) }
+    val activeStudents = remember(students) { students.filter { it.isActive } }
 
     BackHandler(enabled = true) {
         when {
@@ -218,6 +234,17 @@ fun CheckInScreen(
         DetectingContent(
             isDetectingActive = isDetectingState,
             isCameraPausedForModal = showSupervisorSheet,
+            inputMode = inputMode,
+            onInputModeChange = { nextMode ->
+                inputMode = nextMode
+                if (nextMode == CheckInInputMode.MANUAL && isFullscreen) {
+                    onToggleFullscreen(false)
+                }
+            },
+            qrUseFrontCamera = qrUseFrontCamera,
+            onToggleQrCamera = { qrUseFrontCamera = !qrUseFrontCamera },
+            activeStudents = activeStudents,
+            onManualStudentSelected = { stu -> onManualCheckIn(stu, "MANUEL") },
             scannerSnapshot = scannerSnapshot,
             isCameraScanningActive = isCameraScanningActive,
             todayCount = todayCount,
@@ -241,7 +268,8 @@ fun CheckInScreen(
             weeklyMeals = weeklyMeals,
             todayMealDayIndex = todayMealDayIndex,
             onOpenMealsManager = onOpenMealsManager,
-            onQuickEditMealDay = onQuickEditMealDay
+            onQuickEditMealDay = onQuickEditMealDay,
+            onOpenMenu = onOpenMenu
         )
 
         AnimatedContent(
@@ -314,6 +342,12 @@ fun CheckInScreen(
 private fun DetectingContent(
     isDetectingActive: Boolean,
     isCameraPausedForModal: Boolean,
+    inputMode: CheckInInputMode,
+    onInputModeChange: (CheckInInputMode) -> Unit,
+    qrUseFrontCamera: Boolean,
+    onToggleQrCamera: () -> Unit,
+    activeStudents: List<StudentEntity>,
+    onManualStudentSelected: (StudentEntity) -> Unit,
     scannerSnapshot: ScannerUiSnapshot,
     isCameraScanningActive: Boolean,
     todayCount: Int,
@@ -337,10 +371,12 @@ private fun DetectingContent(
     weeklyMeals: List<MealPlanEntity>,
     todayMealDayIndex: Int,
     onOpenMealsManager: () -> Unit,
-    onQuickEditMealDay: (Int) -> Unit
+    onQuickEditMealDay: (Int) -> Unit,
+    onOpenMenu: (() -> Unit)? = null
 ) {
     val strings = LocalHorizonStrings.current
     val context = LocalContext.current
+    var qrUnrecognizedCode by remember(inputMode) { mutableStateOf<String?>(null) }
     val analysisExecutor = remember {
         Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "horizon-checkin-analysis").apply { isDaemon = true }
@@ -389,6 +425,12 @@ private fun DetectingContent(
             CameraViewportBox(
                 isCameraScanningActive = effectiveHardwareCameraActive,
                 isDetectingActive = isDetectingActive,
+                inputMode = if (inputMode == CheckInInputMode.MANUAL) CheckInInputMode.FACIAL else inputMode,
+                students = activeStudents,
+                qrUseFrontCamera = qrUseFrontCamera,
+                onToggleQrCamera = onToggleQrCamera,
+                qrUnrecognizedCode = qrUnrecognizedCode,
+                onQrUnrecognizedCode = { qrUnrecognizedCode = it },
                 hasCameraPermission = hasCameraPermission,
                 cameraError = cameraError,
                 isFullscreen = true,
@@ -517,39 +559,59 @@ private fun DetectingContent(
                 }
             }
 
-            // Bottom floating quick Badge / Manual verification pill
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = Color.White.copy(alpha = 0.94f),
-                border = BorderStroke(1.dp, SubtleBorder),
-                shadowElevation = 6.dp,
+            // Bottom floating mode switch + camera flip (QR mode)
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = 18.dp)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(50))
-                    .testTag("manual_or_qr_checkin_button")
-                    .clickable { onOpenSupervisorSheet() }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.QrCodeScanner,
-                        contentDescription = null,
-                        tint = PrimaryViolet,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (settings.autoMode) strings.badgeManualButton else strings.checkInStudentButton,
-                        color = TextPrimaryNavy,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                if (inputMode == CheckInInputMode.QR_CODE && cameraRunning) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, SubtleBorder),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .testTag("qr_flip_camera_fullscreen_button")
+                            .clickable(onClick = onToggleQrCamera)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Cameraswitch,
+                                contentDescription = strings.qrScannerFlipCameraDesc,
+                                tint = CanteenSoftColors.OrangePrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = strings.qrScannerFlipCameraDesc,
+                                color = TextPrimaryNavy,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
+                CheckInModeSelectorBar(
+                    selectedMode = inputMode,
+                    onModeSelected = { next ->
+                        onInputModeChange(next)
+                        if (next == CheckInInputMode.QR_CODE && !isCameraScanningActive) {
+                            startScanningAction()
+                        }
+                    },
+                    compact = true,
+                    modifier = Modifier.widthIn(max = 460.dp)
+                )
             }
         }
         return
@@ -558,159 +620,109 @@ private fun DetectingContent(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompactScreen = maxWidth < 560.dp
         val useScrollFallback = maxHeight < 520.dp
+        val isCastConnected = castState.connectedDevice != null
 
         LightScreenBackdrop()
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .let { if (showInlineCastButton) it.statusBarsPadding().navigationBarsPadding() else it }
-                .let { if (useScrollFallback) it.verticalScroll(rememberScrollState()).navigationBarsPadding() else it }
-                .padding(
-                    horizontal = if (isCompactScreen) 12.dp else 20.dp,
-                    vertical = if (isCompactScreen) 8.dp else 12.dp
-                ),
-            verticalArrangement = Arrangement.spacedBy(if (isCompactScreen) 8.dp else 12.dp)
-        ) {
-            // Top Header: Tablet keeps exact single-row prototype; phone wraps cleanly without overlap
-            if (!isCompactScreen) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                        shadowElevation = 2.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.fillMaxSize()) {
+            CanteenWaveHeader(
+                title = strings.navCheckIn,
+                subtitle = "$shortDate · $currentTime",
+                icon = Icons.Rounded.FaceRetouchingNatural,
+                applyStatusBarPadding = true,
+                onIconClick = onOpenMenu,
+                iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.navCheckIn,
+                trailingActions = {
+                    if (!isCompactScreen) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.38f))
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = strings.localOfflineBadge,
-                                tint = AcceptedGreenMid,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.localOfflineBadge,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shield,
+                                    contentDescription = strings.localOfflineBadge,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = strings.localOfflineBadge,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Outlined.CalendarMonth,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = shortDate,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Icon(
-                            imageVector = Icons.Outlined.Schedule,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = currentTime,
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1
-                        )
-                        if (showInlineCastButton) {
-                            Spacer(modifier = Modifier.width(12.dp))
-                            CastStatusButton(
-                                castState = castState,
-                                onClick = onOpenCastSheet
-                            )
-                        }
-                    }
+                    CanteenHeaderActionButton(
+                        icon = if (isCastConnected) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                        contentDescription = strings.directorCastToTvButton,
+                        onClick = onOpenCastSheet,
+                        isActive = isCastConnected,
+                        testTag = "checkin_cast_tv_button"
+                    )
                 }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                        shadowElevation = 2.dp
+            )
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .let { if (showInlineCastButton) it.navigationBarsPadding() else it }
+                    .let { if (useScrollFallback) it.verticalScroll(rememberScrollState()).navigationBarsPadding() else it }
+                    .padding(
+                        start = if (isCompactScreen) 12.dp else 20.dp,
+                        end = if (isCompactScreen) 12.dp else 20.dp,
+                        top = if (isCompactScreen) 4.dp else 8.dp,
+                        bottom = when {
+                            !showInlineCastButton && useScrollFallback -> 108.dp
+                            !showInlineCastButton -> 100.dp
+                            else -> 14.dp
+                        }
+                    ),
+                verticalArrangement = Arrangement.spacedBy(if (isCompactScreen) 10.dp else 12.dp)
+            ) {
+            // Choice of check-in mode: Faciale / Code QR / Manuel
+            CheckInModeSelectorBar(
+                selectedMode = inputMode,
+                onModeSelected = { next ->
+                    onInputModeChange(next)
+                    if ((next == CheckInInputMode.QR_CODE || next == CheckInInputMode.FACIAL) &&
+                        !isCameraScanningActive && hasCameraPermission
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = strings.localOfflineBadge,
-                                tint = AcceptedGreenMid,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = strings.offlineBadgeShort,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
+                        onSetCameraScanningActive(true)
                     }
+                },
+                compact = isCompactScreen,
+                modifier = Modifier
+                    .widthIn(max = 560.dp)
+                    .align(Alignment.CenterHorizontally)
+            )
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = shortDate,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = currentTime,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            // Central Camera + Instruction Card expands vertically to fill the pointage screen
+            // Central Camera / QR / Manual Card expands vertically to fill the pointage screen
             val cameraCardModifier = if (useScrollFallback) {
                 Modifier
                     .fillMaxWidth()
-                    .height(if (isCompactScreen) 410.dp else 430.dp)
+                    .height(if (isCompactScreen) 380.dp else 420.dp)
             } else {
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .heightIn(min = if (isCompactScreen) 450.dp else 430.dp)
+                    .heightIn(min = if (isCompactScreen) 280.dp else 360.dp)
             }
 
             Surface(
                 modifier = cameraCardModifier.testTag("checkin_camera_card"),
-                shape = RoundedCornerShape(if (isCompactScreen) 22.dp else 28.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 10.dp
+                shape = RoundedCornerShape(if (isCompactScreen) 24.dp else 28.dp),
+                color = CanteenSoftColors.CardWhite,
+                border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft),
+                shadowElevation = 2.dp
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
@@ -720,7 +732,14 @@ private fun DetectingContent(
                     val isWide = maxWidth >= 560.dp
                     val cameraRunning = effectiveHardwareCameraActive && hasCameraPermission && cameraError == null
 
-                    if (isWide) {
+                    if (inputMode == CheckInInputMode.MANUAL) {
+                        ManualCheckInInlinePanel(
+                            students = activeStudents,
+                            onSelectStudent = onManualStudentSelected,
+                            onSwitchToQr = { onInputModeChange(CheckInInputMode.QR_CODE) },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (isWide) {
                         Row(
                             modifier = Modifier.fillMaxSize(),
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -729,6 +748,12 @@ private fun DetectingContent(
                             CameraViewportBox(
                                 isCameraScanningActive = effectiveHardwareCameraActive,
                                 isDetectingActive = isDetectingActive,
+                                inputMode = inputMode,
+                                students = activeStudents,
+                                qrUseFrontCamera = qrUseFrontCamera,
+                                onToggleQrCamera = onToggleQrCamera,
+                                qrUnrecognizedCode = qrUnrecognizedCode,
+                                onQrUnrecognizedCode = { qrUnrecognizedCode = it },
                                 hasCameraPermission = hasCameraPermission,
                                 cameraError = cameraError,
                                 isFullscreen = false,
@@ -765,8 +790,10 @@ private fun DetectingContent(
                                 CameraRightInstructionPanel(
                                     isCameraRunning = cameraRunning,
                                     isAutoMode = settings.autoMode,
+                                    inputMode = inputMode,
                                     scannerSnapshot = scannerSnapshot,
                                     onOpenSupervisorSheet = onOpenSupervisorSheet,
+                                    onSwitchToManual = { onInputModeChange(CheckInInputMode.MANUAL) },
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
@@ -779,6 +806,12 @@ private fun DetectingContent(
                             CameraViewportBox(
                                 isCameraScanningActive = effectiveHardwareCameraActive,
                                 isDetectingActive = isDetectingActive,
+                                inputMode = inputMode,
+                                students = activeStudents,
+                                qrUseFrontCamera = qrUseFrontCamera,
+                                onToggleQrCamera = onToggleQrCamera,
+                                qrUnrecognizedCode = qrUnrecognizedCode,
+                                onQrUnrecognizedCode = { qrUnrecognizedCode = it },
                                 hasCameraPermission = hasCameraPermission,
                                 cameraError = cameraError,
                                 isFullscreen = false,
@@ -808,6 +841,7 @@ private fun DetectingContent(
                             CameraMobileBottomPanel(
                                 isCameraRunning = cameraRunning,
                                 isAutoMode = settings.autoMode,
+                                inputMode = inputMode,
                                 scannerSnapshot = scannerSnapshot,
                                 onOpenSupervisorSheet = onOpenSupervisorSheet,
                                 modifier = Modifier.fillMaxWidth()
@@ -824,8 +858,9 @@ private fun DetectingContent(
             ) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 6.dp,
+                    color = CanteenSoftColors.CardWhite,
+                    border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft),
+                    shadowElevation = 2.dp,
                     modifier = Modifier.testTag("today_checkin_counter_pill")
                 ) {
                     Row(
@@ -838,7 +873,7 @@ private fun DetectingContent(
                         Icon(
                             imageVector = Icons.Rounded.Groups,
                             contentDescription = null,
-                            tint = PrimaryViolet,
+                            tint = CanteenSoftColors.OrangePrimary,
                             modifier = Modifier.size(if (isCompactScreen) 20.dp else 22.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -846,19 +881,27 @@ private fun DetectingContent(
                             text = String.format(strings.todayCheckedInPillFmt, todayCount),
                             style = if (isCompactScreen) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = CanteenSoftColors.TextPrimary
                         )
                     }
                 }
+            }
             }
         }
     }
 }
 
+@androidx.annotation.OptIn(ExperimentalGetImage::class)
 @Composable
 private fun CameraViewportBox(
     isCameraScanningActive: Boolean,
     isDetectingActive: Boolean,
+    inputMode: CheckInInputMode,
+    students: List<StudentEntity>,
+    qrUseFrontCamera: Boolean,
+    onToggleQrCamera: () -> Unit,
+    qrUnrecognizedCode: String?,
+    onQrUnrecognizedCode: (String?) -> Unit,
     hasCameraPermission: Boolean,
     cameraError: String?,
     isFullscreen: Boolean,
@@ -880,6 +923,8 @@ private fun CameraViewportBox(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalHorizonStrings.current
+    val isArabic = strings.languageCode.startsWith("ar", ignoreCase = true)
+    val isEnglish = strings.languageCode.startsWith("en", ignoreCase = true)
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val latestAutoMode by rememberUpdatedState(settings.autoMode)
@@ -887,8 +932,18 @@ private fun CameraViewportBox(
     val latestUseFront by rememberUpdatedState(settings.useFrontCamera)
     val latestAmbientVoiceEnabled by rememberUpdatedState(settings.ambientVoiceEnabled)
     val latestIsDetecting by rememberUpdatedState(isDetectingActive)
+    val latestStudents by rememberUpdatedState(students)
+    val latestOnQrScanned by rememberUpdatedState(onQrScanned)
+    val latestOnUnrecognized by rememberUpdatedState(onQrUnrecognizedCode)
     var boundHandles by remember { mutableStateOf<BoundCameraHandles?>(null) }
     var activeAnalyzer by remember { mutableStateOf<SmartCameraAnalyzer?>(null) }
+
+    val isQrMode = inputMode == CheckInInputMode.QR_CODE
+    val qrHint = when {
+        isArabic -> "اعرض رمز QR الخاص بالتلميذ"
+        isEnglish -> "Present the student's QR code"
+        else -> "Présentez le code QR de l'élève"
+    }
 
     LaunchedEffect(isDetectingActive) {
         if (isDetectingActive) {
@@ -921,92 +976,173 @@ private fun CameraViewportBox(
 
             DisposableEffect(
                 isCameraScanningActive,
+                isQrMode,
                 settings.useFrontCamera,
+                qrUseFrontCamera,
                 settings.highResolution,
                 isFullscreen
             ) {
                 var disposed = false
-                lateinit var smartAnalyzer: SmartCameraAnalyzer
-                smartAnalyzer = SmartCameraAnalyzer(
-                    engine = faceEngine,
-                    metricsTracker = metricsTracker,
-                    isAutoMode = { latestAutoMode },
-                    isQrEnabled = { latestQrEnabled },
-                    isMirrorFront = { boundHandles?.usingFrontCamera ?: latestUseFront },
-                    canAcceptAnalysis = { isCameraScanningActive && !disposed && latestIsDetecting },
-                    isAmbientVoiceEnabled = { latestAmbientVoiceEnabled },
-                    isFrontalEnrollmentMode = { false },
-                    requiredStableFrames = 1,
-                    captureCooldownMs = 280L,
-                    maxCenterDelta = 0.085f,
-                    maxScaleDelta = 0.10f,
-                    maxAngleDeltaDeg = 12f,
-                    callbackExecutor = analysisExecutor,
-                    onSnapshotUpdated = { snapshot ->
-                        if (!disposed && latestIsDetecting) {
-                            onScannerSnapshotUpdated(snapshot)
+                if (isQrMode) {
+                    val isBusy = AtomicBoolean(false)
+                    var lastScanAttemptMs = 0L
+                    var lastAcceptedMs = 0L
+                    val qrOnlyAnalyzer = ImageAnalysis.Analyzer { imageProxy ->
+                        val now = System.currentTimeMillis()
+                        if (disposed || !latestIsDetecting || (now - lastScanAttemptMs < 110L)) {
+                            imageProxy.close()
+                            return@Analyzer
                         }
-                    },
-                    onFaceReadyForCapture = { captured ->
-                        if (disposed || !latestIsDetecting) {
-                            smartAnalyzer.markCaptureCycleFinished()
-                            return@SmartCameraAnalyzer
+                        if (!isBusy.compareAndSet(false, true)) {
+                            imageProxy.close()
+                            return@Analyzer
                         }
-                        val cycleStartMs = System.currentTimeMillis()
-                        // Immediate check-in using stabilized live descriptor (zero still-shutter lag)
-                        onFaceCaptured(captured.descriptor, cycleStartMs)
-                        smartAnalyzer.markCaptureCycleFinished()
-                    },
-                    onQrBadgeScanned = { code ->
-                        if (!disposed && latestIsDetecting) onQrScanned(code)
-                    },
-                    onAmbientCueDetected = { cue ->
-                        if (!disposed && latestIsDetecting) onAmbientCueDetected(cue)
-                    }
-                )
-                smartAnalyzer.markSessionStarted()
-                activeAnalyzer = smartAnalyzer
-
-                BiometricCameraController.bind(
-                    context = context,
-                    lifecycleOwner = lifecycleOwner,
-                    previewView = previewView,
-                    executor = analysisExecutor,
-                    analyzer = smartAnalyzer,
-                    preferFrontCamera = settings.useFrontCamera,
-                    highResolution = settings.highResolution,
-                    metricsTracker = metricsTracker,
-                    includeImageCapture = false,
-                    isCancelled = { disposed },
-                    onBound = { handles ->
-                        if (!disposed) {
-                            boundHandles = handles
-                            onCameraError(null)
-                        } else {
-                            BiometricCameraController.unbindIfCurrent(handles)
-                        }
-                    },
-                    onNoCamera = {
-                        if (!disposed) {
-                            onMarkScannerState(ScannerState.ERROR, QualityIssue.NONE, strings.noCameraDetected)
-                            onCameraError(strings.noCameraDetected)
-                        }
-                    },
-                    onError = { err ->
-                        Log.e("CheckInCamera", "Camera bind failed", err)
-                        if (!disposed) {
-                            onMarkScannerState(ScannerState.ERROR, QualityIssue.NONE, strings.cameraUnavailableFallback)
-                            onCameraError(strings.cameraUnavailableFallback)
+                        lastScanAttemptMs = now
+                        try {
+                            val raw = faceEngine.decodeBarcode(imageProxy)
+                                ?.trim()
+                                ?.takeIf { it.isNotEmpty() }
+                            if (raw != null && !disposed && latestIsDetecting) {
+                                val matched = resolveStudentByQrCode(raw, latestStudents)
+                                if (matched != null) {
+                                    if (now - lastAcceptedMs >= 900L) {
+                                        lastAcceptedMs = now
+                                        latestOnUnrecognized(null)
+                                        latestOnQrScanned(raw)
+                                    }
+                                } else {
+                                    latestOnUnrecognized(raw.take(32))
+                                }
+                            }
+                        } finally {
+                            isBusy.set(false)
+                            imageProxy.close()
                         }
                     }
-                )
-
-                onDispose {
-                    disposed = true
-                    smartAnalyzer.resetTracker(clearCooldown = false)
-                    BiometricCameraController.unbindIfCurrent(boundHandles)
-                    boundHandles = null
                     activeAnalyzer = null
+
+                    BiometricCameraController.bind(
+                        context = context,
+                        lifecycleOwner = lifecycleOwner,
+                        previewView = previewView,
+                        executor = analysisExecutor,
+                        analyzer = qrOnlyAnalyzer,
+                        preferFrontCamera = qrUseFrontCamera,
+                        highResolution = true,
+                        metricsTracker = metricsTracker,
+                        includeImageCapture = false,
+                        isCancelled = { disposed },
+                        onBound = { handles ->
+                            if (!disposed) {
+                                boundHandles = handles
+                                onCameraError(null)
+                            } else {
+                                BiometricCameraController.unbindIfCurrent(handles)
+                            }
+                        },
+                        onNoCamera = {
+                            if (!disposed) {
+                                onMarkScannerState(ScannerState.ERROR, QualityIssue.NONE, strings.noCameraDetected)
+                                onCameraError(strings.noCameraDetected)
+                            }
+                        },
+                        onError = { err ->
+                            Log.e("CheckInQrCamera", "QR camera bind failed", err)
+                            if (!disposed) {
+                                onMarkScannerState(ScannerState.ERROR, QualityIssue.NONE, strings.cameraUnavailableFallback)
+                                onCameraError(strings.cameraUnavailableFallback)
+                            }
+                        }
+                    )
+
+                    onDispose {
+                        disposed = true
+                        BiometricCameraController.unbindIfCurrent(boundHandles)
+                        boundHandles = null
+                    }
+                } else {
+                    lateinit var smartAnalyzer: SmartCameraAnalyzer
+                    smartAnalyzer = SmartCameraAnalyzer(
+                        engine = faceEngine,
+                        metricsTracker = metricsTracker,
+                        isAutoMode = { latestAutoMode },
+                        isQrEnabled = { latestQrEnabled },
+                        isMirrorFront = { boundHandles?.usingFrontCamera ?: latestUseFront },
+                        canAcceptAnalysis = { isCameraScanningActive && !disposed && latestIsDetecting },
+                        isAmbientVoiceEnabled = { latestAmbientVoiceEnabled },
+                        isFrontalEnrollmentMode = { false },
+                        requiredStableFrames = 1,
+                        captureCooldownMs = 260L,
+                        maxCenterDelta = 0.085f,
+                        maxScaleDelta = 0.095f,
+                        maxAngleDeltaDeg = 12f,
+                        callbackExecutor = analysisExecutor,
+                        onSnapshotUpdated = { snapshot ->
+                            if (!disposed && latestIsDetecting) {
+                                onScannerSnapshotUpdated(snapshot)
+                            }
+                        },
+                        onFaceReadyForCapture = { captured ->
+                            if (disposed || !latestIsDetecting) {
+                                smartAnalyzer.markCaptureCycleFinished()
+                                return@SmartCameraAnalyzer
+                            }
+                            val cycleStartMs = System.currentTimeMillis()
+                            // Immediate check-in using stabilized live descriptor (zero still-shutter lag)
+                            onFaceCaptured(captured.descriptor, cycleStartMs)
+                            smartAnalyzer.markCaptureCycleFinished()
+                        },
+                        onQrBadgeScanned = { code ->
+                            if (!disposed && latestIsDetecting) onQrScanned(code)
+                        },
+                        onAmbientCueDetected = { cue ->
+                            if (!disposed && latestIsDetecting) onAmbientCueDetected(cue)
+                        }
+                    )
+                    smartAnalyzer.markSessionStarted()
+                    activeAnalyzer = smartAnalyzer
+
+                    BiometricCameraController.bind(
+                        context = context,
+                        lifecycleOwner = lifecycleOwner,
+                        previewView = previewView,
+                        executor = analysisExecutor,
+                        analyzer = smartAnalyzer,
+                        preferFrontCamera = settings.useFrontCamera,
+                        highResolution = settings.highResolution,
+                        metricsTracker = metricsTracker,
+                        includeImageCapture = false,
+                        isCancelled = { disposed },
+                        onBound = { handles ->
+                            if (!disposed) {
+                                boundHandles = handles
+                                onCameraError(null)
+                            } else {
+                                BiometricCameraController.unbindIfCurrent(handles)
+                            }
+                        },
+                        onNoCamera = {
+                            if (!disposed) {
+                                onMarkScannerState(ScannerState.ERROR, QualityIssue.NONE, strings.noCameraDetected)
+                                onCameraError(strings.noCameraDetected)
+                            }
+                        },
+                        onError = { err ->
+                            Log.e("CheckInCamera", "Camera bind failed", err)
+                            if (!disposed) {
+                                onMarkScannerState(ScannerState.ERROR, QualityIssue.NONE, strings.cameraUnavailableFallback)
+                                onCameraError(strings.cameraUnavailableFallback)
+                            }
+                        }
+                    )
+
+                    onDispose {
+                        disposed = true
+                        smartAnalyzer.resetTracker(clearCooldown = false)
+                        BiometricCameraController.unbindIfCurrent(boundHandles)
+                        boundHandles = null
+                        activeAnalyzer = null
+                    }
                 }
             }
 
@@ -1015,12 +1151,19 @@ private fun CameraViewportBox(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Light holographic biometric scanner overlay (keeps live camera preview bright and clear)
-            if (settings.showDetectionOverlay) {
+            if (isQrMode) {
+                QrLiveViewfinderOverlay(
+                    hintText = qrHint,
+                    unrecognizedCode = qrUnrecognizedCode,
+                    statusPillBottomPadding = if (isFullscreen) 142.dp else 14.dp,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else if (settings.showDetectionOverlay) {
+                // Light holographic biometric scanner overlay (keeps live camera preview bright and clear)
                 BiometricHolographicOverlay(
                     snapshot = scannerSnapshot,
                     showStatusPill = true,
-                    statusPillBottomPadding = if (isFullscreen) 72.dp else 0.dp,
+                    statusPillBottomPadding = if (isFullscreen) 118.dp else 0.dp,
                     lightMode = true,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -1036,13 +1179,13 @@ private fun CameraViewportBox(
                     modifier = Modifier
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(PrimaryViolet.copy(alpha = 0.14f)),
+                        .background(CanteenSoftColors.PeachSoft),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PhotoCamera,
+                        imageVector = if (isQrMode) Icons.Rounded.QrCode2 else Icons.Rounded.PhotoCamera,
                         contentDescription = null,
-                        tint = PrimaryViolet,
+                        tint = CanteenSoftColors.OrangePrimary,
                         modifier = Modifier.size(38.dp)
                     )
                 }
@@ -1050,6 +1193,8 @@ private fun CameraViewportBox(
                 Text(
                     text = cameraError ?: if (!hasCameraPermission && isCameraScanningActive) {
                         strings.cameraPermissionRequiredCheckIn
+                    } else if (isQrMode) {
+                        qrHint
                     } else {
                         strings.pressStartPrompt
                     },
@@ -1062,7 +1207,7 @@ private fun CameraViewportBox(
                 Button(
                     onClick = onStartScanning,
                     shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryViolet),
+                    colors = ButtonDefaults.buttonColors(containerColor = CanteenSoftColors.OrangePrimary),
                     modifier = Modifier
                         .heightIn(min = 52.dp)
                         .testTag("start_scanning_button")
@@ -1091,6 +1236,29 @@ private fun CameraViewportBox(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (isQrMode && isCameraScanningActive && hasCameraPermission && cameraError == null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.92f),
+                        border = BorderStroke(1.dp, SubtleBorder),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .testTag("qr_flip_camera_button")
+                            .clickable(onClick = onToggleQrCamera)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Cameraswitch,
+                                contentDescription = strings.qrScannerFlipCameraDesc,
+                                tint = CanteenSoftColors.OrangePrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+
                 if (isCameraScanningActive && hasCameraPermission && cameraError == null) {
                     Surface(
                         shape = RoundedCornerShape(50),
@@ -1142,7 +1310,7 @@ private fun CameraViewportBox(
                         Icon(
                             imageVector = Icons.Rounded.Fullscreen,
                             contentDescription = strings.fullscreenScanButton,
-                            tint = PrimaryViolet,
+                            tint = CanteenSoftColors.OrangePrimary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
@@ -1163,11 +1331,21 @@ private fun CameraViewportBox(
 private fun CameraRightInstructionPanel(
     isCameraRunning: Boolean,
     isAutoMode: Boolean,
+    inputMode: CheckInInputMode,
     scannerSnapshot: ScannerUiSnapshot,
     onOpenSupervisorSheet: () -> Unit,
+    onSwitchToManual: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalHorizonStrings.current
+    val isQrMode = inputMode == CheckInInputMode.QR_CODE
+    val isArabic = strings.languageCode.startsWith("ar", ignoreCase = true)
+    val isEnglish = strings.languageCode.startsWith("en", ignoreCase = true)
+    val qrTitle = when {
+        isArabic -> "ضع رمز QR داخل الإطار"
+        isEnglish -> "Place the student QR code inside the frame"
+        else -> "Placez le code QR de l'élève dans le cadre"
+    }
     Column(
         modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1177,13 +1355,13 @@ private fun CameraRightInstructionPanel(
             modifier = Modifier
                 .size(76.dp)
                 .clip(CircleShape)
-                .background(SoftLavender),
+                .background(if (isQrMode) CanteenSoftColors.PeachSoft else SoftLavender),
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.PhotoCamera,
+                imageVector = if (isQrMode) Icons.Rounded.QrCode2 else Icons.Rounded.PhotoCamera,
                 contentDescription = null,
-                tint = TextPrimaryNavy,
+                tint = if (isQrMode) CanteenSoftColors.OrangePrimary else TextPrimaryNavy,
                 modifier = Modifier.size(36.dp)
             )
         }
@@ -1191,7 +1369,9 @@ private fun CameraRightInstructionPanel(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = if (isCameraRunning) {
+            text = if (isQrMode) {
+                qrTitle
+            } else if (isCameraRunning) {
                 scannerSnapshot.state.localizedMessage(strings, scannerSnapshot.qualityIssue)
             } else {
                 strings.placeFaceInFrame
@@ -1237,7 +1417,7 @@ private fun CameraRightInstructionPanel(
         Spacer(modifier = Modifier.height(14.dp))
 
         OutlinedButton(
-            onClick = onOpenSupervisorSheet,
+            onClick = if (isQrMode) onSwitchToManual else onOpenSupervisorSheet,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .heightIn(min = 48.dp)
@@ -1262,11 +1442,20 @@ private fun CameraRightInstructionPanel(
 private fun CameraMobileBottomPanel(
     isCameraRunning: Boolean,
     isAutoMode: Boolean,
+    inputMode: CheckInInputMode,
     scannerSnapshot: ScannerUiSnapshot,
     onOpenSupervisorSheet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalHorizonStrings.current
+    val isQrMode = inputMode == CheckInInputMode.QR_CODE
+    val isArabic = strings.languageCode.startsWith("ar", ignoreCase = true)
+    val isEnglish = strings.languageCode.startsWith("en", ignoreCase = true)
+    val qrShortPrompt = when {
+        isArabic -> "مسح رمز QR للتلميذ"
+        isEnglish -> "Scan student QR code"
+        else -> "Scannez le code QR de l'élève"
+    }
     Column(
         modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1284,19 +1473,21 @@ private fun CameraMobileBottomPanel(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
-                        .background(SoftLavender),
+                        .background(if (isQrMode) CanteenSoftColors.PeachSoft else SoftLavender),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PhotoCamera,
+                        imageVector = if (isQrMode) Icons.Rounded.QrCode2 else Icons.Rounded.PhotoCamera,
                         contentDescription = null,
-                        tint = TextPrimaryNavy,
+                        tint = if (isQrMode) CanteenSoftColors.OrangePrimary else TextPrimaryNavy,
                         modifier = Modifier.size(22.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = if (isCameraRunning) {
+                    text = if (isQrMode) {
+                        qrShortPrompt
+                    } else if (isCameraRunning) {
                         scannerSnapshot.state.localizedMessage(strings, scannerSnapshot.qualityIssue)
                     } else {
                         strings.placeFaceInFrame

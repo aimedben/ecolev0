@@ -254,36 +254,53 @@ object StatisticsAggregator {
         weeklyMeals: List<MealPlanEntity>,
         locale: Locale
     ): StatsComputationResult {
-        val filtered = allAttendance.filter { rec ->
+        val filtered = ArrayList<AttendanceEntity>(allAttendance.size.coerceAtMost(256))
+        val uniqueDates = HashSet<String>()
+        var facialCount = 0
+        var qrCount = 0
+        var manualCount = 0
+        val startKey = range.startDateKey
+        val endKey = range.endDateKey
+        for (rec in allAttendance) {
             val key = rec.dateKey.trim()
-            key.isNotEmpty() && key >= range.startDateKey && key <= range.endDateKey
+            if (key.isNotEmpty() && key >= startKey && key <= endKey) {
+                filtered.add(rec)
+                uniqueDates.add(key)
+                when (rec.method) {
+                    "FACIAL" -> facialCount++
+                    "QR_BADGE" -> qrCount++
+                    "MANUEL" -> manualCount++
+                }
+            }
         }
         val activeStudents = students.filter { it.isActive }
-        val activeDaysCount = filtered.map { it.dateKey }.distinct().size
+        val activeDaysCount = uniqueDates.size
         val totalCheckIns = filtered.size
         val denominator = (activeStudents.size * activeDaysCount.coerceAtLeast(1)).coerceAtLeast(1)
         val avgRate = if (totalCheckIns == 0) 0 else ((totalCheckIns * 100f) / denominator).toInt().coerceIn(0, 100)
 
-        val facialCount = filtered.count { it.method == "FACIAL" }
-        val qrCount = filtered.count { it.method == "QR_BADGE" }
-        val manualCount = filtered.count { it.method == "MANUEL" }
-
         val dailyBars = buildTrendBars(filter, range, filtered, locale)
         val classConsumption = buildClassConsumption(classes, activeStudents, filtered, activeDaysCount)
 
-        val mealMap = MealPlanEntity.defaultWeekMeals().associateBy { it.dayIndex }.toMutableMap()
+        val defaultMeals = MealPlanEntity.defaultWeekMeals()
+        val mealMap = defaultMeals.associateBy { it.dayIndex }.toMutableMap()
         weeklyMeals.forEach { mealMap[it.dayIndex] = it }
 
         val mainCounts = linkedMapOf<String, Pair<Int, MealPlanEntity>>()
         val sideCounts = linkedMapOf<String, Pair<Int, MealPlanEntity>>()
         val dessertCounts = linkedMapOf<String, Pair<Int, MealPlanEntity>>()
+        val dayIndexCache = HashMap<String, Int>(uniqueDates.size + 4)
+        val scratchCal = Calendar.getInstance()
 
-        filtered.forEach { rec ->
-            val dayIdx = schoolDayIndexFromDateKey(rec.dateKey)
-            val meal = mealMap[dayIdx] ?: MealPlanEntity.defaultWeekMeals()[dayIdx]
-            val mainName = meal.mainDish.trim().ifBlank { MealPlanEntity.defaultWeekMeals()[dayIdx].mainDish }
+        for (rec in filtered) {
+            val dayIdx = dayIndexCache.getOrPut(rec.dateKey) {
+                schoolDayIndexFast(rec.dateKey, scratchCal)
+            }
+            val defaultMeal = defaultMeals[dayIdx]
+            val meal = mealMap[dayIdx] ?: defaultMeal
+            val mainName = meal.mainDish.trim().ifBlank { defaultMeal.mainDish }
             val sideName = meal.sideDish.trim().ifBlank { MealPlanEntity.DEFAULT_SIDE_DISH }
-            val dessertName = meal.dessert.trim().ifBlank { MealPlanEntity.defaultWeekMeals()[dayIdx].dessert }
+            val dessertName = meal.dessert.trim().ifBlank { defaultMeal.dessert }
 
             val curMain = mainCounts[mainName]
             mainCounts[mainName] = ((curMain?.first ?: 0) + 1) to meal
@@ -351,6 +368,28 @@ object StatisticsAggregator {
             sideDishChoices = sideChoices,
             dessertChoices = dessertChoices
         )
+    }
+
+    private fun schoolDayIndexFast(dateKey: String, cal: Calendar): Int {
+        if (dateKey.length >= 10 && dateKey[4] == '-' && dateKey[7] == '-') {
+            val y = dateKey.substring(0, 4).toIntOrNull()
+            val m = dateKey.substring(5, 7).toIntOrNull()
+            val d = dateKey.substring(8, 10).toIntOrNull()
+            if (y != null && m != null && d != null && m in 1..12 && d in 1..31) {
+                cal.clear()
+                cal.set(y, m - 1, d)
+                return when (cal.get(Calendar.DAY_OF_WEEK)) {
+                    Calendar.SUNDAY -> 0
+                    Calendar.MONDAY -> 1
+                    Calendar.TUESDAY -> 2
+                    Calendar.WEDNESDAY -> 3
+                    Calendar.THURSDAY -> 4
+                    Calendar.FRIDAY -> 4
+                    else -> 0
+                }
+            }
+        }
+        return schoolDayIndexFromDateKey(dateKey)
     }
 
     fun schoolDayIndexFromDateKey(dateKey: String): Int {

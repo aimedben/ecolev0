@@ -19,6 +19,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 data class AppSettings(
     // Établissement & Général
     val schoolName: String = "",
+    val directorName: String = "",
     val schoolSetupCompleted: Boolean = false,
     val autoMode: Boolean = true,
     val soundEnabled: Boolean = true,
@@ -39,7 +40,7 @@ data class AppSettings(
     val autoReturnSeconds: Int = 3,
     val highResolution: Boolean = true,
     // Reconnaissance
-    val confidenceThreshold: Float = 0.70f,
+    val confidenceThreshold: Float = 0.82f,
     val qrFallbackEnabled: Boolean = true,
     val biometricEncryptionEnabled: Boolean = true,
     val requireParentalConsent: Boolean = true,
@@ -70,6 +71,7 @@ class SettingsStore(private val context: Context) {
 
     private object Keys {
         val SCHOOL_NAME = stringPreferencesKey("school_name")
+        val DIRECTOR_NAME = stringPreferencesKey("director_name")
         val SCHOOL_SETUP_COMPLETED = booleanPreferencesKey("school_setup_completed")
         val AUTO_MODE = booleanPreferencesKey("auto_mode")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
@@ -117,6 +119,7 @@ class SettingsStore(private val context: Context) {
         val prefs = fastPrefs
         return AppSettings(
             schoolName = prefs.getString("school_name", "") ?: "",
+            directorName = prefs.getString("director_name", "") ?: "",
             schoolSetupCompleted = prefs.getBoolean("school_setup_completed", false),
             autoMode = prefs.getBoolean("auto_mode", true),
             soundEnabled = prefs.getBoolean("sound_enabled", true),
@@ -135,7 +138,7 @@ class SettingsStore(private val context: Context) {
             showDetectionOverlay = prefs.getBoolean("show_detection_overlay", true),
             autoReturnSeconds = prefs.getInt("auto_return_seconds", 3),
             highResolution = prefs.getBoolean("high_resolution", true),
-            confidenceThreshold = prefs.getFloat("confidence_threshold", 0.70f),
+            confidenceThreshold = prefs.getFloat("confidence_threshold", 0.82f),
             qrFallbackEnabled = prefs.getBoolean("qr_fallback_enabled", true),
             biometricEncryptionEnabled = prefs.getBoolean("biometric_encryption", true),
             requireParentalConsent = prefs.getBoolean("require_parental_consent", true),
@@ -160,6 +163,7 @@ class SettingsStore(private val context: Context) {
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
         val resolved = AppSettings(
             schoolName = prefs[Keys.SCHOOL_NAME] ?: "",
+            directorName = prefs[Keys.DIRECTOR_NAME] ?: "",
             schoolSetupCompleted = prefs[Keys.SCHOOL_SETUP_COMPLETED] ?: false,
             autoMode = prefs[Keys.AUTO_MODE] ?: true,
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
@@ -178,7 +182,7 @@ class SettingsStore(private val context: Context) {
             showDetectionOverlay = prefs[Keys.SHOW_DETECTION_OVERLAY] ?: true,
             autoReturnSeconds = prefs[Keys.AUTO_RETURN_SECONDS] ?: 3,
             highResolution = prefs[Keys.HIGH_RESOLUTION] ?: true,
-            confidenceThreshold = prefs[Keys.CONFIDENCE_THRESHOLD] ?: 0.70f,
+            confidenceThreshold = prefs[Keys.CONFIDENCE_THRESHOLD] ?: 0.82f,
             qrFallbackEnabled = prefs[Keys.QR_FALLBACK_ENABLED] ?: true,
             biometricEncryptionEnabled = prefs[Keys.BIOMETRIC_ENCRYPTION] ?: true,
             requireParentalConsent = prefs[Keys.REQUIRE_PARENTAL_CONSENT] ?: true,
@@ -222,6 +226,7 @@ class SettingsStore(private val context: Context) {
         mirrorToFastPrefs(settings)
         context.dataStore.edit { prefs ->
             prefs[Keys.SCHOOL_NAME] = settings.schoolName
+            prefs[Keys.DIRECTOR_NAME] = settings.directorName
             prefs[Keys.SCHOOL_SETUP_COMPLETED] = settings.schoolSetupCompleted
             prefs[Keys.AUTO_MODE] = settings.autoMode
             prefs[Keys.SOUND_ENABLED] = settings.soundEnabled
@@ -265,6 +270,7 @@ class SettingsStore(private val context: Context) {
     private fun mirrorToFastPrefs(settings: AppSettings) {
         fastPrefs.edit()
             .putString("school_name", settings.schoolName)
+            .putString("director_name", settings.directorName)
             .putBoolean("school_setup_completed", settings.schoolSetupCompleted)
             .putBoolean("auto_mode", settings.autoMode)
             .putBoolean("sound_enabled", settings.soundEnabled)

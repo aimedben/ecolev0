@@ -19,6 +19,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.data.local.AppDatabase
+import com.example.data.local.SettingsStore
 import com.example.data.local.entity.StudentEntity
 import com.example.data.local.entity.absence.AbsenceStatus
 import com.example.data.local.entity.absence.SmsEventType
@@ -46,26 +47,27 @@ class SmsDispatchManager(private val context: Context) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) ==
             PackageManager.PERMISSION_GRANTED
 
-    fun isTelephonyReady(): Pair<Boolean, String?> {
+    fun isTelephonyReady(isArabic: Boolean = false): Pair<Boolean, String?> {
         val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-            ?: return false to "Téléphonie indisponible sur cet appareil."
+            ?: return false to if (isArabic) "خدمة الهاتف غير متوفرة على هذا الجهاز." else "Téléphonie indisponible sur cet appareil."
         return when (tm.simState) {
             TelephonyManager.SIM_STATE_READY -> true to null
-            TelephonyManager.SIM_STATE_ABSENT -> false to "Aucune carte SIM détectée."
+            TelephonyManager.SIM_STATE_ABSENT -> false to if (isArabic) "لم يتم اكتشاف بطاقة SIM." else "Aucune carte SIM détectée."
             TelephonyManager.SIM_STATE_PIN_REQUIRED,
             TelephonyManager.SIM_STATE_PUK_REQUIRED,
-            TelephonyManager.SIM_STATE_NETWORK_LOCKED -> false to "Carte SIM verrouillée."
+            TelephonyManager.SIM_STATE_NETWORK_LOCKED -> false to if (isArabic) "بطاقة SIM مقفلة." else "Carte SIM verrouillée."
             TelephonyManager.SIM_STATE_UNKNOWN -> {
                 // Emulators/tablets may report UNKNOWN; allow SmsManager to return real OS error
                 true to null
             }
-            else -> false to "Carte SIM non prête (état ${tm.simState})."
+            else -> false to if (isArabic) "بطاقة SIM غير جاهزة (الحالة ${tm.simState})." else "Carte SIM non prête (état ${tm.simState})."
         }
     }
 
     suspend fun dispatchOneWithVerification(
         db: AppDatabase,
-        sms: SmsNotificationEntity
+        sms: SmsNotificationEntity,
+        isArabic: Boolean = false
     ): SmsSendResult {
         val absenceDao = db.absenceDao()
         val schoolDao = db.schoolDao()
@@ -75,7 +77,7 @@ class SmsDispatchManager(private val context: Context) {
         val effectivePhone = student?.normalizedParentPhone?.takeIf { it.isNotBlank() }
             ?: StudentEntity.normalizePhoneNumber(sms.parentPhone)
         if (!StudentEntity.isValidParentPhone(effectivePhone)) {
-            val err = "Numéro de parent manquant ou invalide."
+            val err = if (isArabic) "رقم هاتف الولي مفقود أو غير صالح." else "Numéro de parent manquant ou invalide."
             absenceDao.updateSmsDeliveryState(sms.id, SmsStatus.FAILED, err, null, sms.attempts + 1)
             return SmsSendResult.Failed(err)
         }
@@ -87,7 +89,11 @@ class SmsDispatchManager(private val context: Context) {
             val relevant = recordsToday.filter { it.sessionId in sessionIds }
             val stillAbsent = relevant.any { it.status == AbsenceStatus.ABSENT }
             if (relevant.isNotEmpty() && !stillAbsent) {
-                val reason = "Annulé automatiquement : l'élève n'est plus absent (statut mis à jour)."
+                val reason = if (isArabic) {
+                    "تم الإلغاء تلقائياً: لم يعد التلميذ غائباً (تم تحديث الحالة)."
+                } else {
+                    "Annulé automatiquement : l'élève n'est plus absent (statut mis à jour)."
+                }
                 absenceDao.updateSmsDeliveryState(sms.id, SmsStatus.CANCELLED, reason, null, sms.attempts)
                 return SmsSendResult.Cancelled(reason)
             }
@@ -95,21 +101,21 @@ class SmsDispatchManager(private val context: Context) {
 
         // 3. Check real Android runtime permission
         if (!hasSmsPermission()) {
-            val err = "Permission SEND_SMS non accordée."
+            val err = if (isArabic) "إذن إرسال الرسائل SEND_SMS غير ممنوح." else "Permission SEND_SMS non accordée."
             absenceDao.updateSmsDeliveryState(sms.id, SmsStatus.FAILED, err, null, sms.attempts + 1)
             return SmsSendResult.Failed(err)
         }
 
         // 4. Check real SIM/telephony state
-        val (simOk, simErr) = isTelephonyReady()
+        val (simOk, simErr) = isTelephonyReady(isArabic)
         if (!simOk) {
-            val err = simErr ?: "Réseau mobile/SIM indisponible."
+            val err = simErr ?: if (isArabic) "شبكة الهاتف أو شريحة SIM غير متوفرة." else "Réseau mobile/SIM indisponible."
             absenceDao.updateSmsDeliveryState(sms.id, SmsStatus.FAILED, err, null, sms.attempts + 1)
             return SmsSendResult.Failed(err)
         }
 
         // 5. Real SmsManager send with sentIntent callback
-        val sendOutcome = sendRawSms(effectivePhone, sms.messageBody, sms.id)
+        val sendOutcome = sendRawSms(effectivePhone, sms.messageBody, sms.id, isArabic)
         return when (sendOutcome) {
             is SmsSendResult.Sent -> {
                 absenceDao.updateSmsDeliveryState(
@@ -139,7 +145,8 @@ class SmsDispatchManager(private val context: Context) {
     private suspend fun sendRawSms(
         phoneNumber: String,
         message: String,
-        smsEntityId: Int
+        smsEntityId: Int,
+        isArabic: Boolean = false
     ): SmsSendResult {
         val smsManager = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -148,13 +155,20 @@ class SmsDispatchManager(private val context: Context) {
                 SmsManager.getDefault()
             }
         } catch (t: Throwable) {
-            return SmsSendResult.Failed("Service SMS indisponible : ${t.message ?: "erreur"}")
-        } ?: return SmsSendResult.Failed("Service SMS introuvable sur cet appareil.")
+            val detail = t.message ?: if (isArabic) "خطأ" else "erreur"
+            return SmsSendResult.Failed(
+                if (isArabic) "خدمة SMS غير متوفرة: $detail" else "Service SMS indisponible : $detail"
+            )
+        } ?: return SmsSendResult.Failed(
+            if (isArabic) "لم يتم العثور على خدمة SMS في هذا الجهاز." else "Service SMS introuvable sur cet appareil."
+        )
 
         val parts = try {
             smsManager.divideMessage(message)
         } catch (t: Throwable) {
-            return SmsSendResult.Failed("Impossible de découper le message : ${t.message}")
+            return SmsSendResult.Failed(
+                if (isArabic) "تعذّر تقسيم الرسالة: ${t.message}" else "Impossible de découper le message : ${t.message}"
+            )
         }
 
         val action = "${context.packageName}.ACTION_SMS_SENT_$smsEntityId"
@@ -172,11 +186,31 @@ class SmsDispatchManager(private val context: Context) {
                         if (!cont.isActive) return
                         when (resultCode) {
                             Activity.RESULT_OK -> cont.resume(SmsSendResult.Sent)
-                            SmsManager.RESULT_ERROR_NO_SERVICE -> cont.resume(SmsSendResult.Failed("Aucun service réseau mobile."))
-                            SmsManager.RESULT_ERROR_RADIO_OFF -> cont.resume(SmsSendResult.Failed("Radio mobile désactivée (mode avion)."))
-                            SmsManager.RESULT_ERROR_NULL_PDU -> cont.resume(SmsSendResult.Failed("Erreur PDU SMS."))
-                            SmsManager.RESULT_ERROR_LIMIT_EXCEEDED -> cont.resume(SmsSendResult.Failed("Limite d'envoi SMS dépassée."))
-                            else -> cont.resume(SmsSendResult.Failed("Échec d'envoi SMS (code OS $resultCode)."))
+                            SmsManager.RESULT_ERROR_NO_SERVICE -> cont.resume(
+                                SmsSendResult.Failed(
+                                    if (isArabic) "لا توجد تغطية شبكة هاتف." else "Aucun service réseau mobile."
+                                )
+                            )
+                            SmsManager.RESULT_ERROR_RADIO_OFF -> cont.resume(
+                                SmsSendResult.Failed(
+                                    if (isArabic) "شبكة الهاتف متوقفة (وضع الطيران)." else "Radio mobile désactivée (mode avion)."
+                                )
+                            )
+                            SmsManager.RESULT_ERROR_NULL_PDU -> cont.resume(
+                                SmsSendResult.Failed(
+                                    if (isArabic) "خطأ في حزمة PDU للرسالة." else "Erreur PDU SMS."
+                                )
+                            )
+                            SmsManager.RESULT_ERROR_LIMIT_EXCEEDED -> cont.resume(
+                                SmsSendResult.Failed(
+                                    if (isArabic) "تم تجاوز الحد الأقصى لإرسال SMS." else "Limite d'envoi SMS dépassée."
+                                )
+                            )
+                            else -> cont.resume(
+                                SmsSendResult.Failed(
+                                    if (isArabic) "فشل إرسال الرسالة (رمز النظام $resultCode)." else "Échec d'envoi SMS (code OS $resultCode)."
+                                )
+                            )
                         }
                     }
                 }
@@ -211,14 +245,25 @@ class SmsDispatchManager(private val context: Context) {
                     }
                 } catch (se: SecurityException) {
                     runCatching { context.unregisterReceiver(receiver) }
-                    if (cont.isActive) cont.resume(SmsSendResult.Failed("Permission SMS refusée : ${se.message}"))
+                    if (cont.isActive) cont.resume(
+                        SmsSendResult.Failed(
+                            if (isArabic) "تم رفض إذن SMS: ${se.message}" else "Permission SMS refusée : ${se.message}"
+                        )
+                    )
                 } catch (t: Throwable) {
                     runCatching { context.unregisterReceiver(receiver) }
-                    if (cont.isActive) cont.resume(SmsSendResult.Failed("Erreur d'envoi SMS : ${t.message ?: t.javaClass.simpleName}"))
+                    val detail = t.message ?: t.javaClass.simpleName
+                    if (cont.isActive) cont.resume(
+                        SmsSendResult.Failed(
+                            if (isArabic) "خطأ أثناء إرسال SMS: $detail" else "Erreur d'envoi SMS : $detail"
+                        )
+                    )
                 }
             }
         }
-        return result ?: SmsSendResult.Failed("Délai d'attente opérateur dépassé (aucune confirmation d'envoi).")
+        return result ?: SmsSendResult.Failed(
+            if (isArabic) "انتهت مهلة الشبكة (لم يصل تأكيد الإرسال)." else "Délai d'attente opérateur dépassé (aucune confirmation d'envoi)."
+        )
     }
 
     fun scheduleDelayedDispatch(delayMinutes: Int, uniqueWorkKey: String) {
@@ -243,10 +288,11 @@ class SmsDispatchWorker(
     override suspend fun doWork(): Result {
         val db = AppDatabase.getInstance(applicationContext)
         val dao = db.absenceDao()
+        val isArabic = SettingsStore(applicationContext).getFastInitialSettings().language.equals("AR", ignoreCase = true)
         val dispatcher = SmsDispatchManager(applicationContext)
         val due = dao.getScheduledDueSms(System.currentTimeMillis())
         for (sms in due) {
-            dispatcher.dispatchOneWithVerification(db, sms)
+            dispatcher.dispatchOneWithVerification(db, sms, isArabic = isArabic)
         }
         return Result.success()
     }

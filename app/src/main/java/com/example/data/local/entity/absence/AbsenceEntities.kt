@@ -41,6 +41,7 @@ object SmsEventType {
     const val MULTI_SESSION = "MULTI_SESSION"
     const val FULL_DAY = "FULL_DAY"
     const val LATE = "LATE"
+    const val CUSTOM = "CUSTOM"
 }
 
 object UserRole {
@@ -107,10 +108,29 @@ data class SessionEntity(
             SessionEntity(id = 1, code = "M1", label = "1ère séance (Matin)", period = "MATIN", startMinutes = 8 * 60, endMinutes = 9 * 60, activeDaysCsv = "1,2,3,4,5", displayOrder = 1),
             SessionEntity(id = 2, code = "M2", label = "2ème séance (Matin)", period = "MATIN", startMinutes = 9 * 60, endMinutes = 10 * 60, activeDaysCsv = "1,2,3,4,5", displayOrder = 2),
             SessionEntity(id = 3, code = "M3", label = "3ème séance (Matin)", period = "MATIN", startMinutes = 10 * 60, endMinutes = 11 * 60, activeDaysCsv = "1,2,3,4,5", displayOrder = 3),
-            SessionEntity(id = 4, code = "A1", label = "1ère séance (Après-midi)", period = "APRES_MIDI", startMinutes = 13 * 60, endMinutes = 14 * 60, activeDaysCsv = "1,2,3,4,5", displayOrder = 4),
-            SessionEntity(id = 5, code = "A2", label = "2ème séance (Après-midi)", period = "APRES_MIDI", startMinutes = 14 * 60, endMinutes = 15 * 60, activeDaysCsv = "1,2,3,4,5", displayOrder = 5),
-            SessionEntity(id = 6, code = "A3", label = "3ème séance (Après-midi)", period = "APRES_MIDI", startMinutes = 15 * 60, endMinutes = 16 * 60, activeDaysCsv = "1,2,3,4,5", displayOrder = 6)
+            SessionEntity(id = 7, code = "M4", label = "4ème séance (Matin)", period = "MATIN", startMinutes = 11 * 60, endMinutes = 12 * 60, activeDaysCsv = "1,2,3,4,5", displayOrder = 4),
+            SessionEntity(id = 4, code = "A1", label = "1ère séance (Après-midi)", period = "APRES_MIDI", startMinutes = 13 * 60 + 30, endMinutes = 14 * 60 + 30, activeDaysCsv = "1,2,3,4,5", displayOrder = 5),
+            SessionEntity(id = 5, code = "A2", label = "2ème séance (Après-midi)", period = "APRES_MIDI", startMinutes = 14 * 60 + 30, endMinutes = 15 * 60 + 30, activeDaysCsv = "1,2,3,4,5", displayOrder = 6),
+            SessionEntity(id = 6, code = "A3", label = "3ème séance (Après-midi)", period = "APRES_MIDI", startMinutes = 15 * 60 + 30, endMinutes = 16 * 60 + 30, activeDaysCsv = "1,2,3,4,5", displayOrder = 7),
+            SessionEntity(id = 8, code = "A4", label = "4ème séance (Après-midi)", period = "APRES_MIDI", startMinutes = 16 * 60 + 30, endMinutes = 17 * 60 + 30, activeDaysCsv = "1,2,3,4,5", displayOrder = 8)
         )
+
+        fun isLegacyDefaultSchedule(sessions: List<SessionEntity>): Boolean {
+            if (sessions.size != 6) return false
+            val byId = sessions.associateBy { it.id }
+            val expected = listOf(
+                Triple(1, 8 * 60, 9 * 60),
+                Triple(2, 9 * 60, 10 * 60),
+                Triple(3, 10 * 60, 11 * 60),
+                Triple(4, 13 * 60, 14 * 60),
+                Triple(5, 14 * 60, 15 * 60),
+                Triple(6, 15 * 60, 16 * 60)
+            )
+            return expected.all { (id, s, e) ->
+                val ses = byId[id] ?: return@all false
+                ses.startMinutes == s && ses.endMinutes == e
+            }
+        }
     }
 }
 
@@ -233,7 +253,36 @@ data class NotificationTemplateEntity(
     val isActive: Boolean = true,
     val updatedAtMillis: Long = System.currentTimeMillis()
 ) {
+    fun isUnmodifiedFrenchDefault(): Boolean =
+        companionDefaultFrenchBodies[templateKey] == body.trim()
+
+    fun isUnmodifiedArabicDefault(): Boolean =
+        companionDefaultArabicBodies[templateKey] == body.trim()
+
+    fun localizedTitle(isArabic: Boolean): String {
+        val defaultFrTitle = defaultTemplates().firstOrNull { it.templateKey == templateKey }?.title
+        val defaultArTitle = defaultTemplatesArabic().firstOrNull { it.templateKey == templateKey }?.title
+        return when {
+            isArabic && (title.trim() == defaultFrTitle || title.isBlank()) -> defaultArTitle ?: title
+            !isArabic && (title.trim() == defaultArTitle || title.isBlank()) -> defaultFrTitle ?: title
+            else -> title
+        }
+    }
+
+    fun localizedBody(isArabic: Boolean): String = when {
+        isArabic && isUnmodifiedFrenchDefault() -> companionDefaultArabicBodies[templateKey] ?: body
+        !isArabic && isUnmodifiedArabicDefault() -> companionDefaultFrenchBodies[templateKey] ?: body
+        else -> body
+    }
+
     companion object {
+        private val companionDefaultFrenchBodies: Map<String, String> by lazy {
+            defaultTemplates().associate { it.templateKey to it.body.trim() }
+        }
+        private val companionDefaultArabicBodies: Map<String, String> by lazy {
+            defaultTemplatesArabic().associate { it.templateKey to it.body.trim() }
+        }
+
         fun defaultTemplates(): List<NotificationTemplateEntity> = listOf(
             NotificationTemplateEntity(
                 id = 1,
@@ -260,6 +309,36 @@ data class NotificationTemplateEntity(
                 body = "CEM Frères Guénini (Seddouk) : Votre enfant {NOM_ELEVE} ({CLASSE}) est arrivé en retard le {DATE} ({SEANCE} — {TYPE_ABSENCE})."
             )
         )
+
+        fun defaultTemplatesArabic(): List<NotificationTemplateEntity> = listOf(
+            NotificationTemplateEntity(
+                id = 1,
+                templateKey = SmsEventType.SINGLE_SESSION,
+                title = "غياب — حصة واحدة",
+                body = "متوسطة الإخوة قنيني (صدوق): نعلمكم بأن التلميذ(ة) {NOM_ELEVE} ({CLASSE}) سُجّل غائباً يوم {DATE} خلال الحصة {SEANCE}. يرجى التواصل مع الإدارة."
+            ),
+            NotificationTemplateEntity(
+                id = 2,
+                templateKey = SmsEventType.MULTI_SESSION,
+                title = "غياب — عدة حصص",
+                body = "متوسطة الإخوة قنيني (صدوق): نعلمكم بأن التلميذ(ة) {NOM_ELEVE} ({CLASSE}) سُجّل غائباً يوم {DATE} في الحصص: {SEANCE}. يرجى تبرير الغياب."
+            ),
+            NotificationTemplateEntity(
+                id = 3,
+                templateKey = SmsEventType.FULL_DAY,
+                title = "غياب — يوم كامل",
+                body = "متوسطة الإخوة قنيني (صدوق): نعلمكم بأن التلميذ(ة) {NOM_ELEVE} ({CLASSE}) تغيّب كامل يوم {DATE} ({SEANCE}). يرجى الحضور إلى المراقبة العامة."
+            ),
+            NotificationTemplateEntity(
+                id = 4,
+                templateKey = SmsEventType.LATE,
+                title = "تأخر تلميذ",
+                body = "متوسطة الإخوة قنيني (صدوق): نعلمكم بأن التلميذ(ة) {NOM_ELEVE} ({CLASSE}) وصل متأخراً يوم {DATE} ({SEANCE} — {TYPE_ABSENCE})."
+            )
+        )
+
+        fun defaultTemplatesForLanguage(isArabic: Boolean): List<NotificationTemplateEntity> =
+            if (isArabic) defaultTemplatesArabic() else defaultTemplates()
     }
 }
 

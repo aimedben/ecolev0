@@ -1,9 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -45,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -106,37 +105,26 @@ fun CanteenSoftBackdrop(
         modifier = modifier
             .fillMaxSize()
             .background(CanteenSoftColors.BackgroundCream)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            // Subtle upper-left warm wash
-            drawCircle(
-                color = CanteenSoftColors.PeachLight.copy(alpha = 0.28f),
-                radius = w * 0.48f,
-                center = Offset(w * 0.08f, h * 0.22f)
-            )
-
-            // Bottom-left organic peach sweep
-            val bottomLeft = Path().apply {
-                moveTo(0f, h * 0.78f)
-                cubicTo(w * 0.26f, h * 0.80f, w * 0.40f, h * 0.90f, w * 0.56f, h)
-                lineTo(0f, h)
-                close()
-            }
-            drawPath(bottomLeft, color = CanteenSoftColors.PeachLight.copy(alpha = 0.35f))
-
-            // Bottom-right warm orange-peach accent wave
-            val bottomRight = Path().apply {
-                moveTo(w * 0.52f, h)
-                cubicTo(w * 0.70f, h * 0.86f, w * 0.86f, h * 0.84f, w, h * 0.74f)
-                lineTo(w, h)
-                close()
-            }
-            drawPath(
-                path = bottomRight,
-                brush = Brush.verticalGradient(
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val glowColor = CanteenSoftColors.PeachLight.copy(alpha = 0.28f)
+                val glowCenter = Offset(w * 0.08f, h * 0.22f)
+                val glowRadius = w * 0.48f
+                val bottomLeft = Path().apply {
+                    moveTo(0f, h * 0.78f)
+                    cubicTo(w * 0.26f, h * 0.80f, w * 0.40f, h * 0.90f, w * 0.56f, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                val bottomLeftColor = CanteenSoftColors.PeachLight.copy(alpha = 0.35f)
+                val bottomRight = Path().apply {
+                    moveTo(w * 0.52f, h)
+                    cubicTo(w * 0.70f, h * 0.86f, w * 0.86f, h * 0.84f, w, h * 0.74f)
+                    lineTo(w, h)
+                    close()
+                }
+                val bottomRightBrush = Brush.verticalGradient(
                     colors = listOf(
                         CanteenSoftColors.OrangeSecondary.copy(alpha = 0.38f),
                         CanteenSoftColors.PeachLight.copy(alpha = 0.26f)
@@ -144,10 +132,14 @@ fun CanteenSoftBackdrop(
                     startY = h * 0.74f,
                     endY = h
                 )
-            )
-        }
-        content()
-    }
+                onDrawBehind {
+                    drawCircle(color = glowColor, radius = glowRadius, center = glowCenter)
+                    drawPath(bottomLeft, color = bottomLeftColor)
+                    drawPath(path = bottomRight, brush = bottomRightBrush)
+                }
+            },
+        content = content
+    )
 }
 
 /**
@@ -168,69 +160,56 @@ fun CanteenWaveHeader(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .background(
-                brush = Brush.linearGradient(
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val headerBrush = Brush.linearGradient(
                     colors = listOf(
                         CanteenSoftColors.OrangePrimary,
                         CanteenSoftColors.OrangeSecondary,
                         Color(0xFFFF9A4D)
                     ),
-                    start = Offset(0f, 0f),
-                    end = Offset(1000f, 400f)
+                    start = Offset.Zero,
+                    end = Offset(w, h)
                 )
-            )
+                val rightBlobColor = Color.White.copy(alpha = 0.14f)
+                val leftBlobColor = CanteenSoftColors.OrangeLight.copy(alpha = 0.35f)
+                val backWave = Path().apply {
+                    moveTo(0f, h * 0.70f)
+                    cubicTo(w * 0.20f, h * 0.90f, w * 0.42f, h * 0.92f, w * 0.62f, h * 0.74f)
+                    cubicTo(w * 0.78f, h * 0.60f, w * 0.90f, h * 0.66f, w, h * 0.76f)
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                val backWaveColor = Color.White.copy(alpha = 0.32f)
+                val midWave = Path().apply {
+                    moveTo(0f, h * 0.78f)
+                    cubicTo(w * 0.24f, h * 0.98f, w * 0.50f, h * 0.90f, w * 0.74f, h * 0.78f)
+                    cubicTo(w * 0.86f, h * 0.72f, w * 0.94f, h * 0.78f, w, h * 0.84f)
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                val midWaveColor = CanteenSoftColors.PeachLight.copy(alpha = 0.55f)
+                val frontWave = Path().apply {
+                    moveTo(0f, h * 0.86f)
+                    cubicTo(w * 0.28f, h * 1.02f, w * 0.52f, h * 0.92f, w * 0.76f, h * 0.84f)
+                    cubicTo(w * 0.88f, h * 0.80f, w * 0.95f, h * 0.86f, w, h * 0.90f)
+                    lineTo(w, h + 2f)
+                    lineTo(0f, h + 2f)
+                    close()
+                }
+                onDrawBehind {
+                    drawRect(brush = headerBrush)
+                    drawCircle(color = rightBlobColor, radius = h * 0.72f, center = Offset(w * 0.88f, h * 0.22f))
+                    drawCircle(color = leftBlobColor, radius = h * 0.55f, center = Offset(w * 0.22f, h * 0.10f))
+                    drawPath(backWave, color = backWaveColor)
+                    drawPath(midWave, color = midWaveColor)
+                    drawPath(frontWave, color = CanteenSoftColors.BackgroundCream)
+                }
+            }
     ) {
-        // Decorative translucent blobs and layered curved waves at the bottom
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val w = size.width
-            val h = size.height
-
-            // Soft glowing circle behind right action area
-            drawCircle(
-                color = Color.White.copy(alpha = 0.14f),
-                radius = h * 0.72f,
-                center = Offset(w * 0.88f, h * 0.22f)
-            )
-            drawCircle(
-                color = CanteenSoftColors.OrangeLight.copy(alpha = 0.35f),
-                radius = h * 0.55f,
-                center = Offset(w * 0.22f, h * 0.10f)
-            )
-
-            // Back translucent white wave
-            val backWave = Path().apply {
-                moveTo(0f, h * 0.70f)
-                cubicTo(w * 0.20f, h * 0.90f, w * 0.42f, h * 0.92f, w * 0.62f, h * 0.74f)
-                cubicTo(w * 0.78f, h * 0.60f, w * 0.90f, h * 0.66f, w, h * 0.76f)
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
-            }
-            drawPath(backWave, color = Color.White.copy(alpha = 0.32f))
-
-            // Secondary soft peach wave
-            val midWave = Path().apply {
-                moveTo(0f, h * 0.78f)
-                cubicTo(w * 0.24f, h * 0.98f, w * 0.50f, h * 0.90f, w * 0.74f, h * 0.78f)
-                cubicTo(w * 0.86f, h * 0.72f, w * 0.94f, h * 0.78f, w, h * 0.84f)
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
-            }
-            drawPath(midWave, color = CanteenSoftColors.PeachLight.copy(alpha = 0.55f))
-
-            // Front seamless cream wave transitioning into body
-            val frontWave = Path().apply {
-                moveTo(0f, h * 0.86f)
-                cubicTo(w * 0.28f, h * 1.02f, w * 0.52f, h * 0.92f, w * 0.76f, h * 0.84f)
-                cubicTo(w * 0.88f, h * 0.80f, w * 0.95f, h * 0.86f, w, h * 0.90f)
-                lineTo(w, h + 2f)
-                lineTo(0f, h + 2f)
-                close()
-            }
-            drawPath(frontWave, color = CanteenSoftColors.BackgroundCream)
-        }
-
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -243,7 +222,8 @@ fun CanteenWaveHeader(
             Surface(
                 shape = RoundedCornerShape(17.dp),
                 color = CanteenSoftColors.CardWhite,
-                shadowElevation = 6.dp,
+                shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, CanteenSoftColors.PeachLight.copy(alpha = 0.65f)),
                 modifier = Modifier
                     .size(52.dp)
                     .then(
@@ -361,44 +341,44 @@ fun CanteenSoftKpiCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier
-            .shadow(
-                elevation = 10.dp,
-                shape = RoundedCornerShape(24.dp),
-                ambientColor = accentColor.copy(alpha = 0.16f),
-                spotColor = accentColor.copy(alpha = 0.20f)
-            ),
+        modifier = modifier,
         shape = RoundedCornerShape(24.dp),
-        color = CanteenSoftColors.CardWhite
+        color = CanteenSoftColors.CardWhite,
+        shadowElevation = 1.dp,
+        border = BorderStroke(1.dp, pastelBg.copy(alpha = 0.85f))
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle bottom pastel wave wash matching the reference card aesthetic
-            Canvas(
+            // Subtle bottom pastel wave wash matching the reference card aesthetic (cached)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(42.dp)
                     .align(Alignment.BottomCenter)
-            ) {
-                val w = size.width
-                val h = size.height
-                val wave1 = Path().apply {
-                    moveTo(0f, h * 0.45f)
-                    cubicTo(w * 0.28f, h * 0.05f, w * 0.62f, h * 0.90f, w, h * 0.35f)
-                    lineTo(w, h)
-                    lineTo(0f, h)
-                    close()
-                }
-                drawPath(wave1, color = pastelBg.copy(alpha = 0.72f))
-
-                val wave2 = Path().apply {
-                    moveTo(0f, h * 0.74f)
-                    cubicTo(w * 0.35f, h * 0.32f, w * 0.68f, h * 1.0f, w, h * 0.60f)
-                    lineTo(w, h)
-                    lineTo(0f, h)
-                    close()
-                }
-                drawPath(wave2, color = accentColor.copy(alpha = 0.10f))
-            }
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val wave1 = Path().apply {
+                            moveTo(0f, h * 0.45f)
+                            cubicTo(w * 0.28f, h * 0.05f, w * 0.62f, h * 0.90f, w, h * 0.35f)
+                            lineTo(w, h)
+                            lineTo(0f, h)
+                            close()
+                        }
+                        val wave2 = Path().apply {
+                            moveTo(0f, h * 0.74f)
+                            cubicTo(w * 0.35f, h * 0.32f, w * 0.68f, h * 1.0f, w, h * 0.60f)
+                            lineTo(w, h)
+                            lineTo(0f, h)
+                            close()
+                        }
+                        val c1 = pastelBg.copy(alpha = 0.72f)
+                        val c2 = accentColor.copy(alpha = 0.10f)
+                        onDrawBehind {
+                            drawPath(wave1, color = c1)
+                            drawPath(wave2, color = c2)
+                        }
+                    }
+            )
 
             Column(
                 modifier = Modifier
@@ -496,16 +476,11 @@ fun CanteenSoftBarChartCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 12.dp,
-                shape = RoundedCornerShape(26.dp),
-                ambientColor = CanteenSoftColors.SoftWarmShadow,
-                spotColor = CanteenSoftColors.SoftWarmShadow
-            ),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
-        color = CanteenSoftColors.CardWhite
+        color = CanteenSoftColors.CardWhite,
+        shadowElevation = 1.dp,
+        border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft)
     ) {
         Column(
             modifier = Modifier
@@ -601,29 +576,42 @@ fun CanteenSoftBarChartCard(
                     }
 
                     // Bars + subtle gridlines
+                    val activeBarBrush = remember {
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                CanteenSoftColors.OrangePrimary,
+                                CanteenSoftColors.OrangeSecondary
+                            )
+                        )
+                    }
+                    val emptyBarBrush = remember {
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                CanteenSoftColors.OrangeLight.copy(alpha = 0.7f),
+                                CanteenSoftColors.PeachLight
+                            )
+                        )
+                    }
                     Box(modifier = Modifier.weight(1f)) {
-                        Canvas(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(chartHeight)
-                                .padding(bottom = 0.dp)
-                        ) {
-                            val strokeW = 1.dp.toPx()
-                            listOf(0f, 0.5f, 1f).forEach { frac ->
-                                val y = size.height * frac
-                                drawLine(
-                                    color = CanteenSoftColors.ChartGrid,
-                                    start = Offset(0f, y),
-                                    end = Offset(size.width, y),
-                                    strokeWidth = strokeW
-                                )
-                            }
-                        }
+                                .drawWithCache {
+                                    val strokeW = 1.dp.toPx()
+                                    val yTop = 0f
+                                    val yMid = size.height * 0.5f
+                                    val yBottom = size.height
+                                    onDrawBehind {
+                                        drawLine(CanteenSoftColors.ChartGrid, Offset(0f, yTop), Offset(size.width, yTop), strokeW)
+                                        drawLine(CanteenSoftColors.ChartGrid, Offset(0f, yMid), Offset(size.width, yMid), strokeW)
+                                        drawLine(CanteenSoftColors.ChartGrid, Offset(0f, yBottom), Offset(size.width, yBottom), strokeW)
+                                    }
+                                }
+                        )
 
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 0.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(if (bars.size > 7) 4.dp else 8.dp),
                             verticalAlignment = Alignment.Bottom
                         ) {
@@ -679,23 +667,7 @@ fun CanteenSoftBarChartCard(
                                                             bottomEnd = 2.dp
                                                         )
                                                     )
-                                                    .background(
-                                                        if (hasValue) {
-                                                            Brush.verticalGradient(
-                                                                colors = listOf(
-                                                                    CanteenSoftColors.OrangePrimary,
-                                                                    CanteenSoftColors.OrangeSecondary
-                                                                )
-                                                            )
-                                                        } else {
-                                                            Brush.horizontalGradient(
-                                                                colors = listOf(
-                                                                    CanteenSoftColors.OrangeLight.copy(alpha = 0.7f),
-                                                                    CanteenSoftColors.PeachLight
-                                                                )
-                                                            )
-                                                        }
-                                                    )
+                                                    .background(if (hasValue) activeBarBrush else emptyBarBrush)
                                             )
                                         }
                                     }
@@ -732,26 +704,26 @@ fun CanteenQuickInsightsCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 12.dp,
-                shape = RoundedCornerShape(26.dp),
-                ambientColor = CanteenSoftColors.SoftWarmShadow,
-                spotColor = CanteenSoftColors.SoftWarmShadow
-            ),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
-        color = CanteenSoftColors.CardWhite
+        color = CanteenSoftColors.CardWhite,
+        shadowElevation = 1.dp,
+        border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft)
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle warm corner wash
-            Canvas(modifier = Modifier.matchParentSize()) {
-                drawCircle(
-                    color = CanteenSoftColors.PeachLight.copy(alpha = 0.35f),
-                    radius = size.width * 0.28f,
-                    center = Offset(size.width * 0.94f, size.height * 0.16f)
-                )
-            }
+            // Subtle warm corner wash (cached)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithCache {
+                        val c = CanteenSoftColors.PeachLight.copy(alpha = 0.35f)
+                        val r = size.width * 0.28f
+                        val center = Offset(size.width * 0.94f, size.height * 0.16f)
+                        onDrawBehind {
+                            drawCircle(color = c, radius = r, center = center)
+                        }
+                    }
+            )
 
             Column(
                 modifier = Modifier
@@ -853,132 +825,80 @@ fun CanteenQuickInsightsCard(
 
 @Composable
 private fun LightbulbGlyph(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round)
-        // Bulb circle
-        drawCircle(
-            color = CanteenSoftColors.OrangePrimary,
-            radius = w * 0.30f,
-            center = Offset(w * 0.50f, h * 0.38f),
-            style = stroke
-        )
-        // Soft inner filament glow
-        drawCircle(
-            color = CanteenSoftColors.OrangeLight.copy(alpha = 0.25f),
-            radius = w * 0.21f,
-            center = Offset(w * 0.50f, h * 0.38f)
-        )
-        // Base lines
-        drawLine(
-            color = CanteenSoftColors.OrangePrimary,
-            start = Offset(w * 0.36f, h * 0.72f),
-            end = Offset(w * 0.64f, h * 0.72f),
-            strokeWidth = w * 0.09f,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = CanteenSoftColors.OrangePrimary,
-            start = Offset(w * 0.40f, h * 0.85f),
-            end = Offset(w * 0.60f, h * 0.85f),
-            strokeWidth = w * 0.09f,
-            cap = StrokeCap.Round
-        )
-    }
+    Box(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round)
+            val glowColor = CanteenSoftColors.OrangeLight.copy(alpha = 0.25f)
+            onDrawBehind {
+                drawCircle(
+                    color = CanteenSoftColors.OrangePrimary,
+                    radius = w * 0.30f,
+                    center = Offset(w * 0.50f, h * 0.38f),
+                    style = stroke
+                )
+                drawCircle(
+                    color = glowColor,
+                    radius = w * 0.21f,
+                    center = Offset(w * 0.50f, h * 0.38f)
+                )
+                drawLine(
+                    color = CanteenSoftColors.OrangePrimary,
+                    start = Offset(w * 0.36f, h * 0.72f),
+                    end = Offset(w * 0.64f, h * 0.72f),
+                    strokeWidth = w * 0.09f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = CanteenSoftColors.OrangePrimary,
+                    start = Offset(w * 0.40f, h * 0.85f),
+                    end = Offset(w * 0.60f, h * 0.85f),
+                    strokeWidth = w * 0.09f,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    )
 }
 
 @Composable
 private fun MiniCalendarBarsIllustration(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-
-        // Subtle sparkle rays at top-right
-        drawLine(
-            color = CanteenSoftColors.OrangeSecondary,
-            start = Offset(w * 0.84f, h * 0.08f),
-            end = Offset(w * 0.94f, h * 0.02f),
-            strokeWidth = w * 0.04f,
-            cap = StrokeCap.Round
-        )
-        drawLine(
-            color = CanteenSoftColors.OrangePrimary,
-            start = Offset(w * 0.90f, h * 0.19f),
-            end = Offset(w * 0.99f, h * 0.16f),
-            strokeWidth = w * 0.036f,
-            cap = StrokeCap.Round
-        )
-
-        // Calendar drop shadow
-        drawRoundRect(
-            color = CanteenSoftColors.OrangePrimary.copy(alpha = 0.16f),
-            topLeft = Offset(w * 0.10f, h * 0.24f),
-            size = Size(w * 0.74f, h * 0.68f),
-            cornerRadius = CornerRadius(w * 0.16f, w * 0.16f)
-        )
-
-        // White calendar body
-        drawRoundRect(
-            color = Color.White,
-            topLeft = Offset(w * 0.06f, h * 0.20f),
-            size = Size(w * 0.74f, h * 0.66f),
-            cornerRadius = CornerRadius(w * 0.15f, w * 0.15f)
-        )
-
-        // Orange outer ring border
-        drawRoundRect(
-            color = CanteenSoftColors.PeachLight,
-            topLeft = Offset(w * 0.06f, h * 0.20f),
-            size = Size(w * 0.74f, h * 0.66f),
-            cornerRadius = CornerRadius(w * 0.15f, w * 0.15f),
-            style = Stroke(width = w * 0.035f)
-        )
-
-        // Orange top bar
-        drawRoundRect(
-            brush = Brush.horizontalGradient(
+    Box(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val shadowColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.16f)
+            val ringStroke = Stroke(width = w * 0.035f)
+            val topBarBrush = Brush.horizontalGradient(
                 colors = listOf(CanteenSoftColors.OrangePrimary, CanteenSoftColors.OrangeSecondary)
-            ),
-            topLeft = Offset(w * 0.06f, h * 0.20f),
-            size = Size(w * 0.74f, h * 0.18f),
-            cornerRadius = CornerRadius(w * 0.12f, w * 0.12f)
-        )
-
-        // Binding rings
-        listOf(0.24f, 0.54f).forEach { rx ->
-            drawRoundRect(
-                color = CanteenSoftColors.OrangePrimary,
-                topLeft = Offset(w * rx, h * 0.11f),
-                size = Size(w * 0.10f, h * 0.16f),
-                cornerRadius = CornerRadius(w * 0.05f, w * 0.05f)
             )
-            drawRoundRect(
-                color = CanteenSoftColors.PeachSoft,
-                topLeft = Offset(w * (rx + 0.025f), h * 0.13f),
-                size = Size(w * 0.05f, h * 0.10f),
-                cornerRadius = CornerRadius(w * 0.03f, w * 0.03f)
+            val barBrush = Brush.verticalGradient(
+                colors = listOf(CanteenSoftColors.OrangePrimary, CanteenSoftColors.OrangeLight)
             )
+            val barBaseY = h * 0.74f
+            val barSpecs = listOf(
+                Triple(0.20f, 0.11f, 0.14f),
+                Triple(0.36f, 0.11f, 0.26f),
+                Triple(0.52f, 0.11f, 0.20f)
+            )
+            onDrawBehind {
+                drawLine(CanteenSoftColors.OrangeSecondary, Offset(w * 0.84f, h * 0.08f), Offset(w * 0.94f, h * 0.02f), w * 0.04f, StrokeCap.Round)
+                drawLine(CanteenSoftColors.OrangePrimary, Offset(w * 0.90f, h * 0.19f), Offset(w * 0.99f, h * 0.16f), w * 0.036f, StrokeCap.Round)
+                drawRoundRect(shadowColor, Offset(w * 0.10f, h * 0.24f), Size(w * 0.74f, h * 0.68f), CornerRadius(w * 0.16f, w * 0.16f))
+                drawRoundRect(Color.White, Offset(w * 0.06f, h * 0.20f), Size(w * 0.74f, h * 0.66f), CornerRadius(w * 0.15f, w * 0.15f))
+                drawRoundRect(CanteenSoftColors.PeachLight, Offset(w * 0.06f, h * 0.20f), Size(w * 0.74f, h * 0.66f), CornerRadius(w * 0.15f, w * 0.15f), ringStroke)
+                drawRoundRect(topBarBrush, Offset(w * 0.06f, h * 0.20f), Size(w * 0.74f, h * 0.18f), CornerRadius(w * 0.12f, w * 0.12f))
+                listOf(0.24f, 0.54f).forEach { rx ->
+                    drawRoundRect(CanteenSoftColors.OrangePrimary, Offset(w * rx, h * 0.11f), Size(w * 0.10f, h * 0.16f), CornerRadius(w * 0.05f, w * 0.05f))
+                    drawRoundRect(CanteenSoftColors.PeachSoft, Offset(w * (rx + 0.025f), h * 0.13f), Size(w * 0.05f, h * 0.10f), CornerRadius(w * 0.03f, w * 0.03f))
+                }
+                barSpecs.forEach { (x, bw, bh) ->
+                    drawRoundRect(barBrush, Offset(w * x, barBaseY - h * bh), Size(w * bw, h * bh), CornerRadius(w * 0.03f, w * 0.03f))
+                }
+            }
         }
-
-        // Cute mini bar chart inside calendar
-        val barBaseY = h * 0.74f
-        val barSpecs = listOf(
-            Triple(0.20f, 0.11f, 0.14f),
-            Triple(0.36f, 0.11f, 0.26f),
-            Triple(0.52f, 0.11f, 0.20f)
-        )
-        barSpecs.forEach { (x, bw, bh) ->
-            drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(CanteenSoftColors.OrangePrimary, CanteenSoftColors.OrangeLight)
-                ),
-                topLeft = Offset(w * x, barBaseY - h * bh),
-                size = Size(w * bw, h * bh),
-                cornerRadius = CornerRadius(w * 0.03f, w * 0.03f)
-            )
-        }
-    }
+    )
 }
 
 /**
@@ -1005,19 +925,15 @@ fun CanteenFloatingBottomBar(
                 .height(82.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
-            // White floating pill surface
+            // White floating pill surface (lightweight elevation for smooth frame times)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(66.dp)
-                    .shadow(
-                        elevation = 14.dp,
-                        shape = RoundedCornerShape(30.dp),
-                        ambientColor = CanteenSoftColors.SoftWarmShadow,
-                        spotColor = CanteenSoftColors.SubtleNeutralShadow
-                    ),
+                    .height(66.dp),
                 shape = RoundedCornerShape(30.dp),
-                color = CanteenSoftColors.CardWhite
+                color = CanteenSoftColors.CardWhite,
+                shadowElevation = 5.dp,
+                border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft)
             ) {}
 
             // Tab items (active pill floats gracefully upward above the bar)
@@ -1036,17 +952,15 @@ fun CanteenFloatingBottomBar(
                         AppRoute.Settings -> strings.navSettingsShort
                         else -> itemLabel
                     }
-                    val lift by animateDpAsState(
-                        targetValue = if (selected) (-6).dp else 0.dp,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "navLift"
-                    )
+                    val lift = if (selected) (-6).dp else 0.dp
                     val iconTint by animateColorAsState(
                         targetValue = if (selected) Color.White else CanteenSoftColors.NavInactive,
+                        animationSpec = tween(90),
                         label = "navIconTint"
                     )
                     val labelColor by animateColorAsState(
                         targetValue = if (selected) Color.White else CanteenSoftColors.NavInactive,
+                        animationSpec = tween(90),
                         label = "navLabelColor"
                     )
                     val interactionSource = remember { MutableInteractionSource() }
@@ -1071,17 +985,6 @@ fun CanteenFloatingBottomBar(
                                 modifier = Modifier
                                     .widthIn(min = 66.dp, max = 82.dp)
                                     .height(74.dp)
-                                    .shadow(
-                                        elevation = 10.dp,
-                                        shape = RoundedCornerShape(
-                                            topStart = 34.dp,
-                                            topEnd = 34.dp,
-                                            bottomStart = 22.dp,
-                                            bottomEnd = 22.dp
-                                        ),
-                                        ambientColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.45f),
-                                        spotColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.45f)
-                                    )
                                     .clip(
                                         RoundedCornerShape(
                                             topStart = 34.dp,

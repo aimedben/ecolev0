@@ -190,6 +190,7 @@ fun MealsScreen(
     onAddCustomMealItem: (name: String, category: String, photoUri: String?, dishStyleKey: String) -> Unit,
     onDeleteCustomMealItem: (CustomMealItemEntity) -> Unit,
     onResetDefaults: () -> Unit,
+    isTabActive: Boolean = true,
     onOpenMenu: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -232,180 +233,41 @@ fun MealsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
-            if (isPhone) {
-                CanteenWaveHeader(
-                    title = strings.mealsScreenTitle,
-                    subtitle = strings.mealsScreenSubtitle,
-                    icon = Icons.Rounded.RestaurantMenu,
-                    applyStatusBarPadding = true,
-                    onIconClick = onOpenMenu,
-                    iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.mealsScreenTitle,
-                    trailingActions = {
-                        CanteenHeaderActionButton(
-                            icon = Icons.Rounded.Refresh,
-                            contentDescription = strings.mealsResetDefaultsButton,
-                            onClick = onResetDefaults,
-                            testTag = "meals_reset_defaults_button"
-                        )
-                        CanteenHeaderActionButton(
-                            icon = Icons.Rounded.FlashOn,
-                            contentDescription = strings.mealsQuickEditButton,
-                            onClick = { quickEditTargetDay = selectedPreviewDay },
-                            testTag = "meals_quick_edit_button"
-                        )
-                    }
-                )
-            }
+            CanteenWaveHeader(
+                title = strings.mealsScreenTitle,
+                subtitle = strings.mealsScreenSubtitle,
+                icon = Icons.Rounded.RestaurantMenu,
+                applyStatusBarPadding = true,
+                onIconClick = if (isPhone) onOpenMenu else null,
+                iconContentDescription = if (isPhone && onOpenMenu != null) strings.mainMenuDesc else strings.mealsScreenTitle,
+                trailingActions = {
+                    CanteenHeaderActionButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = strings.mealsResetDefaultsButton,
+                        onClick = onResetDefaults,
+                        testTag = "meals_reset_defaults_button"
+                    )
+                    CanteenHeaderActionButton(
+                        icon = Icons.Rounded.FlashOn,
+                        contentDescription = strings.mealsQuickEditButton,
+                        onClick = { quickEditTargetDay = selectedPreviewDay },
+                        testTag = "meals_quick_edit_button"
+                    )
+                }
+            )
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
                     .padding(horizontal = hPad)
-                    .padding(top = if (isPhone) 4.dp else 18.dp, bottom = if (isPhone) 108.dp else 18.dp),
+                    .padding(top = 6.dp, bottom = if (isPhone) 108.dp else 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-            // Responsive Header (for wider screens / tablets)
-            if (isPhone) {
-                // Header already rendered via CanteenWaveHeader
-            } else if (isNarrowHeader) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = strings.mealsScreenTitle,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = strings.mealsScreenSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onResetDefaults,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("meals_reset_defaults_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = strings.mealsResetDefaultsButton,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Button(
-                            onClick = { quickEditTargetDay = selectedPreviewDay },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = WarningOrangeMid),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("meals_quick_edit_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FlashOn,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.mealsQuickEditButton,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.mealsScreenTitle,
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = strings.mealsScreenSubtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = onResetDefaults,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("meals_reset_defaults_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = strings.mealsResetDefaultsButton,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.mealsResetDefaultsButton, maxLines = 1)
-                        }
-
-                        Button(
-                            onClick = { quickEditTargetDay = selectedPreviewDay },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = WarningOrangeMid),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("meals_quick_edit_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FlashOn,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = strings.mealsQuickEditButton,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-            }
-
             // Responsive "Plat du jour" 3D Hero Card
             Surface(
                 shape = RoundedCornerShape(26.dp),
                 color = SidebarNavyTop,
-                shadowElevation = 10.dp,
+                shadowElevation = 3.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("meals_3d_preview_banner")
@@ -600,6 +462,7 @@ fun MealsScreen(
                                 contentDescription = previewMeal.mainDish,
                                 plateSize = 108.dp,
                                 selectionKey = "${previewMeal.dayIndex}_${previewMeal.dishStyleKey}_${previewMeal.mainPhotoUri}_${previewMeal.updatedAtMillis}",
+                                isAnimating = isTabActive,
                                 onSwipeDayDelta = { delta ->
                                     selectedPreviewDay = (selectedPreviewDay + delta + 5) % 5
                                 }
@@ -623,6 +486,7 @@ fun MealsScreen(
                                     contentDescription = previewMeal.mainDish,
                                     plateSize = 124.dp,
                                     selectionKey = "${previewMeal.dayIndex}_${previewMeal.dishStyleKey}_${previewMeal.mainPhotoUri}_${previewMeal.updatedAtMillis}",
+                                    isAnimating = isTabActive,
                                     onSwipeDayDelta = { delta ->
                                         selectedPreviewDay = (selectedPreviewDay + delta + 5) % 5
                                     }

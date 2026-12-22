@@ -25,9 +25,9 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,10 +52,6 @@ import com.example.data.local.entity.absence.AbsenceRecordEntity
 import com.example.data.local.entity.absence.AbsenceStatus
 import com.example.data.local.entity.absence.AppUserEntity
 import com.example.data.local.entity.absence.LateRecordEntity
-import com.example.ui.theme.AcceptedGreenDark
-import com.example.ui.theme.ErrorRedBgSoft
-import com.example.ui.theme.ErrorRedDark
-import com.example.ui.theme.WarningOrangeDark
 
 @Composable
 fun AbsenceStatsScreen(
@@ -71,17 +68,20 @@ fun AbsenceStatsScreen(
     onOpenStudent: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAbsenceStrings.current
+    val x = LocalAbsenceExtraStrings.current
     if (!currentUser.canViewDirectorStats) {
         Box(
             modifier = modifier
                 .fillMaxSize()
+                .background(AbsColors.LavenderBg)
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                shape = RoundedCornerShape(22.dp),
+                color = AbsColors.CardWhite,
+                border = BorderStroke(1.dp, AbsColors.LavenderBorder)
             ) {
                 Column(
                     modifier = Modifier.padding(28.dp),
@@ -91,18 +91,19 @@ fun AbsenceStatsScreen(
                     Icon(
                         Icons.Rounded.Lock,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = AbsColors.PurplePrimary,
                         modifier = Modifier.size(40.dp)
                     )
                     Text(
-                        text = "Accès réservé au Directeur",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        text = x.statsAccessDeniedTitle,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = AbsColors.TextPrimary
                     )
                     Text(
-                        text = "Votre compte (${currentUser.displayName}) n'a pas la permission de consulter les statistiques avancées et exports.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = String.format(s.locale, x.statsAccessDeniedBodyFmt, currentUser.displayName),
+                        fontSize = 12.sp,
+                        color = AbsColors.TextSecondary
                     )
                 }
             }
@@ -124,21 +125,23 @@ fun AbsenceStatsScreen(
     }
 
     val last7Keys = remember { AbsenceAnalytics.computeLastNDaysKeys(AbsenceAnalytics.currentDateKey(), 7) }
-    val trend7 = remember(last7Keys, allRecords, allLateRecords) {
-        AbsenceAnalytics.computeTrend(last7Keys, allRecords, allLateRecords)
+    val trend7 = remember(last7Keys, allRecords, allLateRecords, s.locale) {
+        AbsenceAnalytics.computeTrend(last7Keys, allRecords, allLateRecords, s.locale)
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(AbsColors.LavenderBg),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Export actions
         item {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(20.dp),
+                color = AbsColors.CardWhite,
+                border = BorderStroke(1.dp, AbsColors.LavenderBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -146,14 +149,15 @@ fun AbsenceStatsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Exports Direction",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        text = x.statsExportsTitle,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = AbsColors.TextPrimary
                     )
                     Text(
-                        text = "Exportez les absences, retards et synthèses par niveau sans aucune permission de stockage.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = x.statsExportsSubtitle,
+                        fontSize = 12.sp,
+                        color = AbsColors.TextSecondary
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -161,6 +165,11 @@ fun AbsenceStatsScreen(
                     ) {
                         Button(
                             onClick = onExportPdf,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AbsColors.PurplePrimary,
+                                contentColor = Color.White
+                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
@@ -168,10 +177,13 @@ fun AbsenceStatsScreen(
                         ) {
                             Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Rapport PDF")
+                            Text(x.statsExportPdfBtn, fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = onExportCsv,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, AbsColors.PurplePrimary.copy(alpha = 0.5f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AbsColors.PurplePrimary),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
@@ -179,7 +191,7 @@ fun AbsenceStatsScreen(
                         ) {
                             Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Export CSV")
+                            Text(x.statsExportCsvBtn, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -189,9 +201,9 @@ fun AbsenceStatsScreen(
         // 7-day trend
         item {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(20.dp),
+                color = AbsColors.CardWhite,
+                border = BorderStroke(1.dp, AbsColors.LavenderBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -199,13 +211,18 @@ fun AbsenceStatsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = ErrorRedDark)
-                        Text("Évolution des absences (7 derniers jours)", fontWeight = FontWeight.Bold)
+                        Icon(Icons.Rounded.TrendingUp, contentDescription = null, tint = AbsColors.PurplePrimary)
+                        Text(
+                            x.statsTrendTitle,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = AbsColors.TextPrimary,
+                            fontSize = 14.sp
+                        )
                     }
                     SimpleBarTrendChart(
                         labels = trend7.map { it.shortLabel },
                         values = trend7.map { it.absentCount },
-                        barColor = ErrorRedDark
+                        barColor = AbsColors.PurplePrimary
                     )
                 }
             }
@@ -214,24 +231,43 @@ fun AbsenceStatsScreen(
         // Level comparison
         item {
             Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(20.dp),
+                color = AbsColors.CardWhite,
+                border = BorderStroke(1.dp, AbsColors.LavenderBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Comparaison par niveau", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        x.statsLevelCompareTitle,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = AbsColors.TextPrimary
+                    )
                     levelSummaries.forEach { lvl ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val barColor = when {
+                            lvl.attendanceRatePercent >= 85 -> AbsColors.GreenSolid
+                            lvl.attendanceRatePercent >= 70 -> AbsColors.PurplePrimary
+                            else -> AbsColors.RedSolid
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("${lvl.levelCode} — ${lvl.levelLabel}", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
-                                Text("${lvl.attendanceRatePercent}%", fontWeight = FontWeight.Bold, color = AcceptedGreenDark)
+                                Text(
+                                    "${lvl.levelCode} — ${lvl.levelLabel}",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = AbsColors.TextPrimary
+                                )
+                                Text(
+                                    "${lvl.attendanceRatePercent}%",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = barColor
+                                )
                             }
                             LinearProgressIndicator(
                                 progress = { lvl.attendanceRatePercent / 100f },
@@ -239,12 +275,13 @@ fun AbsenceStatsScreen(
                                     .fillMaxWidth()
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(50)),
-                                color = if (lvl.attendanceRatePercent >= 85) AcceptedGreenDark else WarningOrangeDark
+                                color = barColor,
+                                trackColor = AbsColors.PurpleSoft
                             )
                             Text(
-                                text = "${lvl.totalClasses} classes • ${lvl.absentCount} absents • ${lvl.lateCount} retards",
+                                text = String.format(s.locale, x.statsLevelMetaFmt, lvl.totalClasses, lvl.absentCount, lvl.lateCount),
                                 fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = AbsColors.TextSecondary
                             )
                         }
                     }
@@ -255,16 +292,22 @@ fun AbsenceStatsScreen(
         // Class ranking
         item {
             Text(
-                text = "Classement des classes (taux de présence)",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                text = x.statsClassRankingTitle,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = AbsColors.TextPrimary
             )
         }
         items(classRankings, key = { it.first }) { (className, rate, counts) ->
+            val (badgeBg, badgeFg) = when {
+                rate >= 85 -> AbsColors.GreenSoft to AbsColors.GreenDark
+                rate >= 70 -> AbsColors.PurpleSoft to AbsColors.PurpleDeep
+                else -> AbsColors.RedSoft to AbsColors.RedDark
+            }
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = RoundedCornerShape(16.dp),
+                color = AbsColors.CardWhite,
+                border = BorderStroke(1.dp, AbsColors.LavenderBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -273,23 +316,23 @@ fun AbsenceStatsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(className, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        Text(className, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AbsColors.TextPrimary)
                         Text(
-                            text = "${counts.first} non just. • ${counts.second} just. • ${counts.third} retards",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = String.format(s.locale, x.statsClassMetaFmt, counts.first, counts.second, counts.third),
+                            fontSize = 12.sp,
+                            color = AbsColors.TextSecondary
                         )
                     }
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(badgeBg)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "$rate%",
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (rate >= 85) AcceptedGreenDark else if (rate >= 70) WarningOrangeDark else ErrorRedDark
+                            color = badgeFg
                         )
                     }
                 }
@@ -300,34 +343,36 @@ fun AbsenceStatsScreen(
         item {
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Rounded.Warning, contentDescription = null, tint = ErrorRedDark)
+                Icon(Icons.Rounded.Warning, contentDescription = null, tint = AbsColors.RedDark)
                 Text(
-                    text = "Élèves à surveiller (${atRiskStudents.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    text = String.format(s.locale, x.statsAtRiskTitleFmt, atRiskStudents.size),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = AbsColors.TextPrimary
                 )
             }
         }
         if (atRiskStudents.isEmpty()) {
             item {
                 Text(
-                    text = "Aucun élève en alerte pour le moment (seuil : 3 absences ou 3 retards ou taux < 80%).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = x.statsAtRiskEmpty,
+                    fontSize = 12.sp,
+                    color = AbsColors.TextSecondary
                 )
             }
         } else {
             items(atRiskStudents, key = { it.student.id }) { item ->
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = ErrorRedBgSoft.copy(alpha = 0.5f),
-                    border = BorderStroke(1.dp, ErrorRedDark.copy(alpha = 0.25f)),
+                    shape = RoundedCornerShape(16.dp),
+                    color = AbsColors.RedSoft.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, AbsColors.RedSolid.copy(alpha = 0.25f)),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
                         .clickable { onOpenStudent(item.student.id) }
                 ) {
                     Row(
-                        modifier = Modifier.padding(12.dp),
+                        modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -335,19 +380,20 @@ fun AbsenceStatsScreen(
                             Text(
                                 text = item.student.displayFullName,
                                 fontWeight = FontWeight.Bold,
+                                color = AbsColors.TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${item.student.className} • ${item.reason}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ErrorRedDark
+                                fontSize = 12.sp,
+                                color = AbsColors.RedDark
                             )
                         }
                         Text(
                             text = "${item.attendanceRatePercent}%",
                             fontWeight = FontWeight.ExtraBold,
-                            color = ErrorRedDark
+                            color = AbsColors.RedDark
                         )
                     }
                 }

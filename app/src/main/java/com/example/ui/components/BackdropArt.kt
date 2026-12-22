@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -35,51 +36,45 @@ import com.example.ui.theme.WarningOrangeMid
 fun LightScreenBackdrop(modifier: Modifier = Modifier) {
     val bg = MaterialTheme.colorScheme.background
     val isDark = bg.red < 0.25f
-    Canvas(modifier = modifier.fillMaxSize()) {
-        drawRect(color = bg)
-
-        val w = size.width
-        val h = size.height
-
-        // Subtle upper-left soft peach glow
-        drawCircle(
-            color = if (isDark) PrimaryViolet.copy(alpha = 0.08f) else Color(0xFFFFE1CC).copy(alpha = 0.28f),
-            radius = w * 0.45f,
-            center = Offset(w * 0.06f, h * 0.20f)
-        )
-
-        // Delicate bottom-left peach sweep
-        val bottomLeft = Path().apply {
-            moveTo(0f, h * 0.80f)
-            cubicTo(w * 0.26f, h * 0.82f, w * 0.42f, h * 0.92f, w * 0.56f, h)
-            lineTo(0f, h)
-            close()
-        }
-        drawPath(
-            path = bottomLeft,
-            color = if (isDark) PrimaryBlue.copy(alpha = 0.09f) else Color(0xFFFFE1CC).copy(alpha = 0.34f)
-        )
-
-        // Soft bottom-right warm orange-peach wave
-        val waveRight = Path().apply {
-            moveTo(w * 0.50f, h)
-            cubicTo(w * 0.68f, h * 0.86f, w * 0.86f, h * 0.84f, w, h * 0.75f)
-            lineTo(w, h)
-            close()
-        }
-        drawPath(
-            path = waveRight,
-            brush = Brush.verticalGradient(
-                colors = if (isDark) {
-                    listOf(PrimaryViolet.copy(alpha = 0.16f), PrimaryBlue.copy(alpha = 0.08f))
-                } else {
-                    listOf(PrimaryBlue.copy(alpha = 0.32f), Color(0xFFFFE1CC).copy(alpha = 0.24f))
-                },
-                startY = h * 0.75f,
-                endY = h
-            )
-        )
-    }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val glowColor = if (isDark) PrimaryViolet.copy(alpha = 0.08f) else Color(0xFFFFE1CC).copy(alpha = 0.28f)
+                val glowCenter = Offset(w * 0.06f, h * 0.20f)
+                val glowRadius = w * 0.45f
+                val bottomLeft = Path().apply {
+                    moveTo(0f, h * 0.80f)
+                    cubicTo(w * 0.26f, h * 0.82f, w * 0.42f, h * 0.92f, w * 0.56f, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                val leftColor = if (isDark) PrimaryBlue.copy(alpha = 0.09f) else Color(0xFFFFE1CC).copy(alpha = 0.34f)
+                val waveRight = Path().apply {
+                    moveTo(w * 0.50f, h)
+                    cubicTo(w * 0.68f, h * 0.86f, w * 0.86f, h * 0.84f, w, h * 0.75f)
+                    lineTo(w, h)
+                    close()
+                }
+                val rightBrush = Brush.verticalGradient(
+                    colors = if (isDark) {
+                        listOf(PrimaryViolet.copy(alpha = 0.16f), PrimaryBlue.copy(alpha = 0.08f))
+                    } else {
+                        listOf(PrimaryBlue.copy(alpha = 0.32f), Color(0xFFFFE1CC).copy(alpha = 0.24f))
+                    },
+                    startY = h * 0.75f,
+                    endY = h
+                )
+                onDrawBehind {
+                    drawRect(color = bg)
+                    drawCircle(color = glowColor, radius = glowRadius, center = glowCenter)
+                    drawPath(path = bottomLeft, color = leftColor)
+                    drawPath(path = waveRight, brush = rightBrush)
+                }
+            }
+    )
 }
 
 @Composable

@@ -221,33 +221,23 @@ fun SettingsScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            if (isPhone) {
-                CanteenWaveHeader(
-                    title = strings.settingsTitle,
-                    subtitle = draft.schoolName.ifBlank { strings.appName },
-                    icon = Icons.Rounded.Settings,
-                    applyStatusBarPadding = true,
-                    onIconClick = onOpenMenu,
-                    iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.settingsTitle
-                )
-            }
+            CanteenWaveHeader(
+                title = strings.settingsTitle,
+                subtitle = draft.schoolName.ifBlank { strings.appName },
+                icon = Icons.Rounded.Settings,
+                applyStatusBarPadding = true,
+                onIconClick = if (isPhone) onOpenMenu else null,
+                iconContentDescription = if (isPhone && onOpenMenu != null) strings.mainMenuDesc else strings.settingsTitle
+            )
 
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
                     .padding(horizontal = outerHPad)
-                    .padding(top = if (isPhone) 4.dp else outerVPad, bottom = if (isPhone) 98.dp else outerVPad),
+                    .padding(top = 6.dp, bottom = if (isPhone) 98.dp else outerVPad),
                 verticalArrangement = Arrangement.spacedBy(if (isPhone) 10.dp else 16.dp)
             ) {
-                if (!isPhone) {
-                    Text(
-                        text = strings.settingsTitle,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
 
                 Surface(
                     modifier = Modifier
@@ -255,7 +245,8 @@ fun SettingsScreen(
                         .fillMaxWidth(),
                     shape = RoundedCornerShape(if (isPhone) 24.dp else 26.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 8.dp
+                    border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft),
+                    shadowElevation = 1.dp
                 ) {
                 Column(
                     modifier = Modifier
@@ -992,7 +983,7 @@ private fun AboutLicenseSection(
                         .testTag("settings_renew_license_button")
                 ) {
                     Text(
-                        text = strings.licenseRenewWithQrButton,
+                        text = strings.licenseCodeSectionTitle,
                         fontWeight = FontWeight.SemiBold,
                         color = PrimaryViolet
                     )
@@ -2060,7 +2051,7 @@ private fun RecognitionSettingsTab(
             Slider(
                 value = draft.confidenceThreshold,
                 onValueChange = { onUpdate(draft.copy(confidenceThreshold = it)) },
-                valueRange = 0.55f..0.92f
+                valueRange = 0.55f..0.95f
             )
         }
 

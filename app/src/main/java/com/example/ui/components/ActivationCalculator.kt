@@ -170,17 +170,17 @@ fun ActivationCalculator(
         ) {
             // Calculator Screen / Display
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = displayBg,
-                border = BorderStroke(1.5.dp, displayBorder),
+                border = BorderStroke(1.2.dp, displayBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Box(
                         modifier = Modifier
@@ -345,17 +345,17 @@ private fun CalcKey(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     val bgBrush: Brush? = if (style == CalcKeyStyle.EQUALS) {
         Brush.horizontalGradient(listOf(PrimaryViolet, PrimaryBlue))
     } else {
         null
     }
     val bgColor = when (style) {
-        CalcKeyStyle.DIGIT -> if (isDarkTheme) MaterialTheme.colorScheme.surface else Color.White
+        CalcKeyStyle.DIGIT -> if (isDarkTheme) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f) else Color(0xFFF6F7FC)
         CalcKeyStyle.OPERATOR -> if (isDarkTheme) PrimaryViolet.copy(alpha = 0.28f) else SoftLavender
-        CalcKeyStyle.SCIENTIFIC -> if (isDarkTheme) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFECEBF8)
-        CalcKeyStyle.CLEAR -> if (isDarkTheme) ErrorRedMid.copy(alpha = 0.22f) else ErrorRedBgSoft
+        CalcKeyStyle.SCIENTIFIC -> if (isDarkTheme) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.40f) else Color(0xFFECEEF9)
+        CalcKeyStyle.CLEAR -> if (isDarkTheme) ErrorRedMid.copy(alpha = 0.20f) else ErrorRedBgSoft
         CalcKeyStyle.EQUALS -> Color.Transparent
     }
     val textColor = when (style) {
@@ -367,17 +367,18 @@ private fun CalcKey(
     }
     val border = when (style) {
         CalcKeyStyle.EQUALS -> null
-        CalcKeyStyle.CLEAR -> BorderStroke(1.dp, ErrorRedMid.copy(alpha = if (isDarkTheme) 0.35f else 0.22f))
-        else -> BorderStroke(1.dp, if (isDarkTheme) MaterialTheme.colorScheme.outline.copy(alpha = 0.3f) else SubtleBorder)
+        CalcKeyStyle.CLEAR -> BorderStroke(1.dp, ErrorRedMid.copy(alpha = if (isDarkTheme) 0.28f else 0.18f))
+        CalcKeyStyle.DIGIT -> BorderStroke(1.dp, if (isDarkTheme) Color.White.copy(alpha = 0.06f) else Color(0xFFE5E8F5))
+        else -> null
     }
 
     Surface(
         shape = shape,
         color = bgColor,
         border = border,
-        shadowElevation = if (style == CalcKeyStyle.EQUALS) 3.dp else 1.dp,
+        shadowElevation = if (style == CalcKeyStyle.EQUALS) 4.dp else 0.dp,
         modifier = modifier
-            .heightIn(min = 50.dp)
+            .heightIn(min = 52.dp)
             .clip(shape)
             .then(
                 if (bgBrush != null) Modifier.background(bgBrush, shape) else Modifier

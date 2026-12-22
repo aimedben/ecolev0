@@ -12,6 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,10 +43,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.FaceRetouchingNatural
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -73,6 +80,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +92,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -99,9 +110,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
 import com.example.cast.CastConnectionState
 import com.example.cast.TvCastEvent
 import com.example.cast.TvFrameRenderer
@@ -126,11 +134,12 @@ import com.example.ui.i18n.LocalHorizonStrings
 import com.example.ui.i18n.stringsForLanguage
 import com.example.ui.navigation.AppRoute
 import com.example.ui.screens.ActivationScreen
-import com.example.ui.screens.AimedCodeLicenseQrScannerDialog
+import com.example.ui.screens.AimedCodeLicenseRenewDialog
 import com.example.ui.screens.ArchiveRestoreConfirmationDialog
 import com.example.ui.screens.CheckInScreen
 import com.example.ui.screens.ClassesScreen
 import com.example.ui.screens.FaceCaptureDialogScreen
+import com.example.ui.screens.FirstTimeSetupScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.MealsScreen
 import com.example.ui.screens.QuickMealEditSheet
@@ -216,6 +225,7 @@ fun EcoleHorizonApp(viewModel: MainViewModel) {
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val licenseStatus by viewModel.licenseStatus.collectAsStateWithLifecycle()
+    val quickAccessBypass by viewModel.quickAccessBypass.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -283,17 +293,23 @@ fun EcoleHorizonApp(viewModel: MainViewModel) {
                 )
             }
             is LicenseStatus.Unlicensed -> {
-                BackHandler(enabled = true) { hasClickedEnter = false }
-                ActivationScreen(
-                    licenseStatus = activeGate,
-                    currentLanguage = settings.language,
-                    faceEngine = viewModel.faceEngine,
-                    metricsTracker = viewModel.metricsTracker,
-                    onSelectLanguage = { lang -> viewModel.setLanguageSilently(lang) },
-                    onBuildActivationRequestQrJson = viewModel::buildActivationRequestQrJson,
-                    onSubmitScannedLicenseQr = viewModel::activateWithLicenseQr,
-                    onSubmitActivationCode = viewModel::activateWithCode
-                )
+                if (quickAccessBypass) {
+                    LicensedAppContent(
+                        viewModel = viewModel,
+                        licenseStatus = activeGate,
+                        settings = settings
+                    )
+                } else {
+                    BackHandler(enabled = true) { hasClickedEnter = false }
+                    ActivationScreen(
+                        licenseStatus = activeGate,
+                        currentLanguage = settings.language,
+                        onSelectLanguage = { lang -> viewModel.setLanguageSilently(lang) },
+                        onSubmitActivationCode = viewModel::activateWithCode,
+                        onQuickAccess = viewModel::enterQuickAccess,
+                        onBack = { hasClickedEnter = false }
+                    )
+                }
             }
             is LicenseStatus.Active -> {
                 LicensedAppContent(
@@ -309,49 +325,29 @@ fun EcoleHorizonApp(viewModel: MainViewModel) {
 @Composable
 private fun LicensedAppContent(
     viewModel: MainViewModel,
-    licenseStatus: LicenseStatus.Active,
+    licenseStatus: LicenseStatus,
     settings: com.example.data.local.AppSettings
 ) {
-    val navController = rememberNavController()
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val strings = LocalHorizonStrings.current
 
     val absenceViewModel: AbsenceViewModel = viewModel()
-    val absenceAllRecords by absenceViewModel.allRecords.collectAsStateWithLifecycle()
     var activeWorkspace by rememberSaveable { mutableStateOf("HUB") }
 
     val classes by viewModel.classes.collectAsStateWithLifecycle()
     val students by viewModel.students.collectAsStateWithLifecycle()
-    val allAttendance by viewModel.allAttendance.collectAsStateWithLifecycle()
     val todayAttendance by viewModel.todayAttendance.collectAsStateWithLifecycle()
-    val latestToday by viewModel.latestTodayAttendance.collectAsStateWithLifecycle()
-    val currentTime by viewModel.currentTime.collectAsStateWithLifecycle()
-    val shortDate by viewModel.currentShortDate.collectAsStateWithLifecycle()
-    val fullDate by viewModel.currentFullDate.collectAsStateWithLifecycle()
     val checkInState by viewModel.checkInState.collectAsStateWithLifecycle()
     val isCameraScanningActive by viewModel.isCameraScanningActive.collectAsStateWithLifecycle()
-    val detectedFaceBoxes by viewModel.detectedFaceBoxes.collectAsStateWithLifecycle()
-    val historySummary by viewModel.historySummary.collectAsStateWithLifecycle()
-    val weeklyTrend by viewModel.weeklyTrend.collectAsStateWithLifecycle()
-    val classDistribution by viewModel.classDistribution.collectAsStateWithLifecycle()
-    val backups by viewModel.backups.collectAsStateWithLifecycle()
     val weeklyMeals by viewModel.weeklyMeals.collectAsStateWithLifecycle()
     val customMealItems by viewModel.customMealItems.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
     val castState by viewModel.castState.collectAsStateWithLifecycle()
-    val activeTvOverlayEvent by viewModel.activeTvOverlayEvent.collectAsStateWithLifecycle()
-    val remoteLiveStreamUrl by viewModel.remoteLiveStreamUrl.collectAsStateWithLifecycle()
-    val remoteTvStatus by viewModel.remoteTvStatus.collectAsStateWithLifecycle()
     val activeTvStatistics by viewModel.activeTvStatistics.collectAsStateWithLifecycle()
-    val tvReceiverListening by viewModel.tvReceiverListening.collectAsStateWithLifecycle()
-    val zeroPhotosVerified by viewModel.zeroPhotosVerified.collectAsStateWithLifecycle()
-    val scannerSnapshot by viewModel.scannerSnapshot.collectAsStateWithLifecycle()
-    val performanceSnapshot by viewModel.performanceSnapshot.collectAsStateWithLifecycle()
-    val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
 
-    val todayMealDayIndex = remember(shortDate) { MealPlanEntity.currentSchoolDayIndex() }
+    val todayMealDayIndex = remember { MealPlanEntity.currentSchoolDayIndex() }
     val isAdminPinConfigured by viewModel.isAdminPinConfigured.collectAsStateWithLifecycle()
     var currentRoute by remember { mutableStateOf<AppRoute>(AppRoute.CheckIn) }
     var previousRoute by remember { mutableStateOf<AppRoute>(AppRoute.CheckIn) }
@@ -484,11 +480,6 @@ private fun LicensedAppContent(
         if (route != AppRoute.CheckIn) {
             isScanFullscreen = false
         }
-        navController.navigate(route) {
-            popUpTo(AppRoute.CheckIn) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
     }
 
     fun handleSystemBack() {
@@ -544,22 +535,234 @@ private fun LicensedAppContent(
         (currentRoute == AppRoute.CheckIn && (checkInState !is CheckInScreenState.Detecting || isScanFullscreen)) ||
         isKioskLocked
 
-    val todayDateKey = remember { AbsenceAnalytics.currentDateKey() }
-    val todaySchoolAbsences = remember(absenceAllRecords, todayDateKey) {
-        absenceAllRecords.count {
-            it.dateKey == todayDateKey && it.status == com.example.data.local.entity.absence.AbsenceStatus.ABSENT
-        }
+    var pendingAbsenceTab by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRollCallClassName by rememberSaveable { mutableStateOf<String?>(null) }
+
+    if (!settings.schoolSetupCompleted) {
+        val setupUploadInspection by viewModel.dualDbUploadState.collectAsStateWithLifecycle()
+        FirstTimeSetupScreen(
+            initialSchoolName = settings.schoolName,
+            initialDirectorName = settings.directorName,
+            initialLanguage = settings.language,
+            uploadInspection = setupUploadInspection,
+            onInspectPickedFiles = viewModel::inspectPickedDualDbUris,
+            onClearUploadedFiles = viewModel::clearDualDbUploadState,
+            onCompleteSetup = { schoolName, directorName, adminPin, language ->
+                viewModel.completeFirstTimeSetup(
+                    schoolName = schoolName,
+                    directorName = directorName,
+                    adminPin = adminPin,
+                    language = language
+                )
+            }
+        )
+        return
     }
 
     if (activeWorkspace == "HUB") {
+        val todayDateKey = remember { AbsenceAnalytics.currentDateKey() }
+        val absenceAllRecords by absenceViewModel.allRecords.collectAsStateWithLifecycle()
+        val absenceAllCalls by absenceViewModel.allCalls.collectAsStateWithLifecycle()
+        val absenceAllLateRecords by absenceViewModel.allLateRecords.collectAsStateWithLifecycle()
+        val absenceSmsNotifications by absenceViewModel.smsNotifications.collectAsStateWithLifecycle()
+        val activeStudents = remember(students) { students.filter { it.isActive } }
+        val isArabicHub = settings.language.equals("AR", ignoreCase = true)
+
+        val todaySchoolAbsences = remember(absenceAllRecords, todayDateKey) {
+            absenceAllRecords.count {
+                it.dateKey == todayDateKey && it.status == com.example.data.local.entity.absence.AbsenceStatus.ABSENT
+            }
+        }
+        val missingCallClasses = remember(classes, absenceAllCalls, todayDateKey) {
+            val completed = absenceAllCalls.filter {
+                it.dateKey == todayDateKey && it.status == com.example.data.local.entity.absence.CallState.COMPLETED
+            }.map { it.className }.toSet()
+            classes.filter { it.name !in completed }
+        }
+        val draftCallCount = remember(absenceAllCalls, todayDateKey) {
+            absenceAllCalls.count {
+                it.dateKey == todayDateKey && it.status == com.example.data.local.entity.absence.CallState.IN_PROGRESS
+            }
+        }
+        val missingPhoneCount = remember(activeStudents) {
+            activeStudents.count { !it.hasValidParentPhone }
+        }
+        val missingFaceCount = remember(activeStudents) {
+            activeStudents.count { !it.hasEnrolledFace }
+        }
+        val pendingOrFailedSms = remember(absenceSmsNotifications) {
+            absenceSmsNotifications.count {
+                it.status == com.example.data.local.entity.absence.SmsStatus.PENDING ||
+                    it.status == com.example.data.local.entity.absence.SmsStatus.SCHEDULED ||
+                    it.status == com.example.data.local.entity.absence.SmsStatus.FAILED
+            }
+        }
+        val hubAtRiskCount = remember(activeStudents, absenceAllRecords, absenceAllLateRecords) {
+            AbsenceAnalytics.findAtRiskStudents(
+                students = activeStudents,
+                records = absenceAllRecords,
+                lateRecords = absenceAllLateRecords
+            ).size
+        }
+
+        val hubPendingTasks = remember(
+            missingCallClasses,
+            draftCallCount,
+            missingPhoneCount,
+            missingFaceCount,
+            pendingOrFailedSms,
+            hubAtRiskCount,
+            isArabicHub
+        ) {
+            val list = mutableListOf<com.example.ui.screens.HubPendingTask>()
+            missingCallClasses.take(5).forEach { cls ->
+                list.add(
+                    com.example.ui.screens.HubPendingTask(
+                        id = "call_${cls.name}",
+                        title = if (isArabicHub) "القسم ${cls.name}" else "Classe ${cls.name}",
+                        subtitle = if (isArabicHub) "لم يتم تسجيل المناداة اليوم بعد" else "Appel du jour non effectué",
+                        badgeText = if (isArabicHub) "مناداة" else "Appel",
+                        icon = Icons.Rounded.EventAvailable,
+                        iconTint = com.example.ui.screens.absence.AbsColors.PurplePrimary,
+                        iconBg = com.example.ui.screens.absence.AbsColors.PurpleSoft,
+                        onClick = {
+                            pendingAbsenceTab = "ROLL_CALL"
+                            pendingRollCallClassName = cls.name
+                            activeWorkspace = "ABSENCES"
+                        }
+                    )
+                )
+            }
+            if (missingCallClasses.size > 5) {
+                val extra = missingCallClasses.size - 5
+                list.add(
+                    com.example.ui.screens.HubPendingTask(
+                        id = "calls_more",
+                        title = if (isArabicHub) "أقسام أخرى بدون مناداة" else "Autres appels restants",
+                        subtitle = if (isArabicHub) "$extra أقسام أخرى لم تسجل بعد" else "$extra autre(s) classe(s) à appeler aujourd'hui",
+                        badgeText = "+$extra",
+                        icon = Icons.Rounded.EventAvailable,
+                        iconTint = com.example.ui.screens.absence.AbsColors.PurpleDeep,
+                        iconBg = com.example.ui.screens.absence.AbsColors.PurpleSoft,
+                        onClick = {
+                            pendingAbsenceTab = "ROLL_CALL"
+                            pendingRollCallClassName = null
+                            activeWorkspace = "ABSENCES"
+                        }
+                    )
+                )
+            }
+            if (draftCallCount > 0) {
+                list.add(
+                    com.example.ui.screens.HubPendingTask(
+                        id = "draft_calls",
+                        title = if (isArabicHub) "مسودات مناداة غير مؤكدة" else "Appels en cours non validés",
+                        subtitle = if (isArabicHub) "$draftCallCount قسم بانتظار التأكيد" else "$draftCallCount appel(s) commencé(s) à valider",
+                        badgeText = "$draftCallCount",
+                        icon = Icons.Outlined.Schedule,
+                        iconTint = com.example.ui.screens.absence.AbsColors.BluePrimary,
+                        iconBg = com.example.ui.screens.absence.AbsColors.BlueSoft,
+                        onClick = {
+                            pendingAbsenceTab = "ROLL_CALL"
+                            pendingRollCallClassName = null
+                            activeWorkspace = "ABSENCES"
+                        }
+                    )
+                )
+            }
+            if (missingPhoneCount > 0) {
+                list.add(
+                    com.example.ui.screens.HubPendingTask(
+                        id = "missing_phones",
+                        title = if (isArabicHub) "أرقام أولياء مفقودة" else "Numéros de tuteur manquants",
+                        subtitle = if (isArabicHub) "$missingPhoneCount تلميذ بدون رقم هاتف صالح" else "$missingPhoneCount élève(s) sans numéro de tuteur valide",
+                        badgeText = "$missingPhoneCount",
+                        icon = Icons.Rounded.Phone,
+                        iconTint = com.example.ui.screens.absence.AbsColors.RedDark,
+                        iconBg = com.example.ui.screens.absence.AbsColors.RedSoft,
+                        onClick = {
+                            pendingAbsenceTab = "STUDENTS"
+                            pendingRollCallClassName = null
+                            activeWorkspace = "ABSENCES"
+                        }
+                    )
+                )
+            }
+            if (pendingOrFailedSms > 0) {
+                list.add(
+                    com.example.ui.screens.HubPendingTask(
+                        id = "pending_sms",
+                        title = if (isArabicHub) "رسائل SMS معلقة" else "SMS en attente ou échoués",
+                        subtitle = if (isArabicHub) "$pendingOrFailedSms رسالة تحتاج للإرسال أو الإعادة" else "$pendingOrFailedSms message(s) à envoyer ou relancer",
+                        badgeText = "$pendingOrFailedSms",
+                        icon = Icons.Rounded.NotificationsActive,
+                        iconTint = com.example.ui.screens.absence.AbsColors.PurplePrimary,
+                        iconBg = com.example.ui.screens.absence.AbsColors.PurpleSoft,
+                        onClick = {
+                            pendingAbsenceTab = "SMS"
+                            pendingRollCallClassName = null
+                            activeWorkspace = "ABSENCES"
+                        }
+                    )
+                )
+            }
+            if (hubAtRiskCount > 0) {
+                list.add(
+                    com.example.ui.screens.HubPendingTask(
+                        id = "at_risk",
+                        title = if (isArabicHub) "غيابات متكررة للمتابعة" else "Élèves à surveiller",
+                        subtitle = if (isArabicHub) "$hubAtRiskCount تلميذ يتجاوز عتبة الغياب" else "$hubAtRiskCount élève(s) avec absences/retards répétés",
+                        badgeText = "$hubAtRiskCount",
+                        icon = Icons.Rounded.Warning,
+                        iconTint = com.example.ui.screens.absence.AbsColors.RedDark,
+                        iconBg = com.example.ui.screens.absence.AbsColors.RedSoft,
+                        onClick = {
+                            pendingAbsenceTab = "STATS"
+                            pendingRollCallClassName = null
+                            activeWorkspace = "ABSENCES"
+                        }
+                    )
+                )
+            }
+            if (missingFaceCount > 0) {
+                list.add(
+                    com.example.ui.screens.HubPendingTask(
+                        id = "missing_face",
+                        title = if (isArabicHub) "بصمة الوجه للمطعم" else "Visages Cantine non enregistrés",
+                        subtitle = if (isArabicHub) "$missingFaceCount تلميذ بدون صورة وجه مسجلة" else "$missingFaceCount élève(s) sans enrôlement facial",
+                        badgeText = "$missingFaceCount",
+                        icon = Icons.Rounded.FaceRetouchingNatural,
+                        iconTint = com.example.ui.screens.absence.AbsColors.BlueDark,
+                        iconBg = com.example.ui.screens.absence.AbsColors.BlueSoft,
+                        onClick = {
+                            activeWorkspace = "CANTINE"
+                            navigateTo(AppRoute.Students)
+                        }
+                    )
+                )
+            }
+            list
+        }
+
         SpaceHubScreen(
             schoolName = settings.schoolName.ifBlank { strings.appName },
             studentCount = activeStudentCount,
             classCount = classes.size,
             todayCanteenPresent = todayPresentCount,
             todayAbsencesCount = todaySchoolAbsences,
+            pendingCallsCount = missingCallClasses.size,
+            atRiskCount = hubAtRiskCount,
+            languageCode = if (isArabicHub) "AR" else "FR",
+            onToggleLanguage = { nextLang ->
+                viewModel.saveSettings(settings.copy(language = nextLang))
+            },
             onOpenCanteenSpace = { activeWorkspace = "CANTINE" },
-            onOpenAbsencesSpace = { activeWorkspace = "ABSENCES" }
+            onOpenAbsencesSpace = {
+                pendingAbsenceTab = null
+                pendingRollCallClassName = null
+                activeWorkspace = "ABSENCES"
+            },
+            pendingTasks = hubPendingTasks
         )
         return
     }
@@ -567,7 +770,15 @@ private fun LicensedAppContent(
     if (activeWorkspace == "ABSENCES") {
         AbsenceSpaceHost(
             viewModel = absenceViewModel,
-            onSwitchSpace = { activeWorkspace = "HUB" }
+            onSwitchSpace = { activeWorkspace = "HUB" },
+            initialTabName = pendingAbsenceTab,
+            initialRollCallClassName = pendingRollCallClassName,
+            onInitialTargetConsumed = {
+                pendingAbsenceTab = null
+                pendingRollCallClassName = null
+            },
+            faceEngine = viewModel.faceEngine,
+            metricsTracker = viewModel.metricsTracker
         )
         return
     }
@@ -591,6 +802,7 @@ private fun LicensedAppContent(
                         SchoolSidebar(
                             currentRoute = currentRoute,
                             schoolDisplayName = settings.schoolName.ifBlank { strings.appName },
+                            directorName = settings.directorName,
                             onNavigate = { navigateTo(it) },
                             onKioskToggle = {
                                 if (!isAdminPinConfigured) {
@@ -625,42 +837,23 @@ private fun LicensedAppContent(
                             .fillMaxHeight()
                     ) {
                         AppNavHost(
-                            navController = navController,
+                            currentRoute = currentRoute,
                             viewModel = viewModel,
                             settings = settings,
                             licenseStatus = licenseStatus,
                             onOpenLicenseRenewScanner = { showLicenseRenewScanner = true },
                             castState = castState,
-                            activeTvOverlayEvent = activeTvOverlayEvent,
-                            remoteLiveStreamUrl = remoteLiveStreamUrl,
-                            remoteTvStatus = remoteTvStatus,
                             activeTvStatistics = activeTvStatistics,
-                            tvReceiverListening = tvReceiverListening,
-                            zeroPhotosVerified = zeroPhotosVerified,
                             classes = classes,
                             students = students,
-                            allAttendance = allAttendance,
                             todayAttendance = todayAttendance,
-                            latestToday = latestToday,
-                            currentTime = currentTime,
-                            shortDate = shortDate,
-                            fullDate = fullDate,
                             checkInState = checkInState,
                             isCameraScanningActive = isCameraScanningActive,
-                            detectedFaceBoxes = detectedFaceBoxes,
-                            scannerSnapshot = scannerSnapshot,
-                            performanceSnapshot = performanceSnapshot,
-                            pendingSyncCount = pendingSyncCount,
-                            historySummary = historySummary,
-                            weeklyTrend = weeklyTrend,
-                            classDistribution = classDistribution,
-                            backups = backups,
                             weeklyMeals = weeklyMeals,
                             customMealItems = customMealItems,
                             todayMealDayIndex = todayMealDayIndex,
                             todayPresentCount = todayPresentCount,
                             todayAbsentCount = todayAbsentCount,
-                            todayRatePercent = todayRatePercent,
                             showInlineCastButton = true,
                             isScanFullscreen = isScanFullscreen,
                             isFaceCaptureActive = activeCaptureStudent != null,
@@ -748,6 +941,7 @@ private fun LicensedAppContent(
                     SchoolSidebar(
                         currentRoute = currentRoute,
                         schoolDisplayName = settings.schoolName.ifBlank { strings.appName },
+                        directorName = settings.directorName,
                         onNavigate = { route ->
                             scope.launch { drawerState.close() }
                             navigateTo(route)
@@ -785,89 +979,9 @@ private fun LicensedAppContent(
                     )
                 }
             ) {
-                val isSoftWaveHeaderCompact = currentRoute in setOf(
-                    AppRoute.Statistics,
-                    AppRoute.History,
-                    AppRoute.Students,
-                    AppRoute.Classes,
-                    AppRoute.Meals,
-                    AppRoute.Settings
-                )
                 Scaffold(
                     containerColor = CanteenSoftColors.BackgroundCream,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
-                    topBar = {
-                        if (!hideSidebarForScreen && !isSoftWaveHeaderCompact) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(
-                                        Brush.horizontalGradient(listOf(SidebarNavyTop, SidebarNavyBottom))
-                                    )
-                                    .statusBarsPadding()
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (currentRoute != AppRoute.CheckIn) {
-                                        IconButton(onClick = { navigateTo(AppRoute.CheckIn) }) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                                contentDescription = strings.backToCheckInDesc,
-                                                tint = Color.White
-                                            )
-                                        }
-                                    }
-                                    IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Menu,
-                                            contentDescription = strings.mainMenuDesc,
-                                            tint = Color.White
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.School,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = settings.schoolName.ifBlank { strings.appName },
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    CastStatusButton(
-                                        castState = castState,
-                                        onClick = { showCastPickerSheet = true },
-                                        compact = true
-                                    )
-                                }
-                            }
-                        }
-                    },
-                    bottomBar = {
-                        if (!hideSidebarForScreen && !isShortLandscapePhone && !isSoftWaveHeaderCompact) {
-                            CanteenFloatingBottomBar(
-                                items = compactBottomRoutes,
-                                currentRoute = currentRoute,
-                                strings = strings,
-                                onNavigate = ::navigateTo
-                            )
-                        }
-                    },
                     contentWindowInsets = WindowInsets(0, 0, 0, 0)
                 ) { innerPadding ->
                     Box(
@@ -876,42 +990,23 @@ private fun LicensedAppContent(
                             .padding(innerPadding)
                     ) {
                         AppNavHost(
-                            navController = navController,
+                            currentRoute = currentRoute,
                             viewModel = viewModel,
                             settings = settings,
                             licenseStatus = licenseStatus,
                             onOpenLicenseRenewScanner = { showLicenseRenewScanner = true },
                             castState = castState,
-                            activeTvOverlayEvent = activeTvOverlayEvent,
-                            remoteLiveStreamUrl = remoteLiveStreamUrl,
-                            remoteTvStatus = remoteTvStatus,
                             activeTvStatistics = activeTvStatistics,
-                            tvReceiverListening = tvReceiverListening,
-                            zeroPhotosVerified = zeroPhotosVerified,
                             classes = classes,
                             students = students,
-                            allAttendance = allAttendance,
                             todayAttendance = todayAttendance,
-                            latestToday = latestToday,
-                            currentTime = currentTime,
-                            shortDate = shortDate,
-                            fullDate = fullDate,
                             checkInState = checkInState,
                             isCameraScanningActive = isCameraScanningActive,
-                            detectedFaceBoxes = detectedFaceBoxes,
-                            scannerSnapshot = scannerSnapshot,
-                            performanceSnapshot = performanceSnapshot,
-                            pendingSyncCount = pendingSyncCount,
-                            historySummary = historySummary,
-                            weeklyTrend = weeklyTrend,
-                            classDistribution = classDistribution,
-                            backups = backups,
                             weeklyMeals = weeklyMeals,
                             customMealItems = customMealItems,
                             todayMealDayIndex = todayMealDayIndex,
                             todayPresentCount = todayPresentCount,
                             todayAbsentCount = todayAbsentCount,
-                            todayRatePercent = todayRatePercent,
                             showInlineCastButton = false,
                             isScanFullscreen = isScanFullscreen,
                             isFaceCaptureActive = activeCaptureStudent != null,
@@ -951,7 +1046,7 @@ private fun LicensedAppContent(
                             onOpenCompactMenu = { scope.launch { drawerState.open() } }
                         )
 
-                        if (isSoftWaveHeaderCompact && !hideSidebarForScreen && !isShortLandscapePhone) {
+                        if (!hideSidebarForScreen && !isShortLandscapePhone) {
                             CanteenFloatingBottomBar(
                                 items = compactBottomRoutes,
                                 currentRoute = currentRoute,
@@ -991,8 +1086,9 @@ private fun LicensedAppContent(
             }
         }
 
-        val activeLicense = licenseStatus
-        if (activeLicense.isExpiringSoon &&
+        val activeLicense = licenseStatus as? LicenseStatus.Active
+        if (activeLicense != null &&
+            activeLicense.isExpiringSoon &&
             !dismissExpiryBanner &&
             !isKioskLocked &&
             currentRoute != AppRoute.TvDisplay
@@ -1052,18 +1148,8 @@ private fun LicensedAppContent(
     }
 
     if (showLicenseRenewScanner) {
-        AimedCodeLicenseQrScannerDialog(
-            faceEngine = viewModel.faceEngine,
-            metricsTracker = viewModel.metricsTracker,
-            onQrPayloadScanned = { rawQr ->
-                when (val outcome = viewModel.activateWithLicenseQr(rawQr)) {
-                    is ActivationOutcome.Success -> {
-                        showLicenseRenewScanner = false
-                        null
-                    }
-                    is ActivationOutcome.Failure -> mapFailureReasonToMessage(outcome.reason, strings)
-                }
-            },
+        AimedCodeLicenseRenewDialog(
+            onSubmitActivationCode = { code -> viewModel.activateWithCode(code) },
             onDismiss = { showLicenseRenewScanner = false }
         )
     }
@@ -1474,134 +1560,27 @@ private fun LicensedAppContent(
             }
         )
     }
-
-    if (!settings.schoolSetupCompleted) {
-        var setupSchoolName by remember(settings.schoolName) { mutableStateOf(settings.schoolName) }
-        var setupLang by remember(settings.language) {
-            mutableStateOf(
-                when {
-                    settings.language.equals("AR", ignoreCase = true) -> "AR"
-                    settings.language.equals("EN", ignoreCase = true) -> "EN"
-                    else -> "FR"
-                }
-            )
-        }
-        val setupStrings = remember(setupLang) { stringsForLanguage(setupLang) }
-
-        AlertDialog(
-            onDismissRequest = {},
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.School,
-                        contentDescription = null,
-                        tint = PrimaryViolet
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(setupStrings.schoolSetupTitle, fontWeight = FontWeight.ExtraBold)
-                }
-            },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    OutlinedTextField(
-                        value = setupSchoolName,
-                        onValueChange = { setupSchoolName = it },
-                        label = { Text(setupStrings.schoolNameFieldLabel) },
-                        placeholder = { Text(setupStrings.schoolNamePlaceholder) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf("FR" to "🇫🇷 FR", "EN" to "🇬🇧 EN", "AR" to "🇸🇦 AR").forEach { (code, label) ->
-                            val selected = setupLang.equals(code, ignoreCase = true)
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (selected) PrimaryViolet else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .testTag("setup_lang_${code.lowercase()}_button")
-                                    .clickable { setupLang = code }
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.saveSchoolSetup(
-                            schoolName = setupSchoolName,
-                            language = setupLang
-                        )
-                    },
-                    enabled = setupSchoolName.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryViolet)
-                ) {
-                    Text(setupStrings.continueButton, fontWeight = FontWeight.Bold)
-                }
-            }
-        )
-    }
 }
 
 @Composable
 private fun AppNavHost(
-    navController: androidx.navigation.NavHostController,
+    currentRoute: AppRoute,
     viewModel: MainViewModel,
     settings: com.example.data.local.AppSettings,
     licenseStatus: LicenseStatus,
     onOpenLicenseRenewScanner: () -> Unit,
     castState: CastConnectionState,
-    activeTvOverlayEvent: TvCastEvent?,
-    remoteLiveStreamUrl: String?,
-    remoteTvStatus: TvCastEvent?,
     activeTvStatistics: TvStatisticsPayload?,
-    tvReceiverListening: Boolean,
-    zeroPhotosVerified: Boolean,
     classes: List<com.example.data.local.entity.SchoolClassEntity>,
     students: List<StudentEntity>,
-    allAttendance: List<com.example.data.local.entity.AttendanceEntity>,
     todayAttendance: List<com.example.data.local.entity.AttendanceEntity>,
-    latestToday: com.example.data.local.entity.AttendanceEntity?,
-    currentTime: String,
-    shortDate: String,
-    fullDate: String,
     checkInState: CheckInScreenState,
     isCameraScanningActive: Boolean,
-    detectedFaceBoxes: List<com.example.vision.DetectedFaceBox>,
-    scannerSnapshot: ScannerUiSnapshot,
-    performanceSnapshot: PerformanceSnapshot,
-    pendingSyncCount: Int,
-    historySummary: com.example.ui.viewmodel.HistorySummary,
-    weeklyTrend: List<com.example.ui.viewmodel.DailyTrendPoint>,
-    classDistribution: List<com.example.ui.viewmodel.ClassShareSlice>,
-    backups: List<com.example.data.repository.LocalBackupSummary>,
     weeklyMeals: List<MealPlanEntity>,
     customMealItems: List<CustomMealItemEntity>,
     todayMealDayIndex: Int,
     todayPresentCount: Int,
     todayAbsentCount: Int,
-    todayRatePercent: Int,
     showInlineCastButton: Boolean,
     isScanFullscreen: Boolean,
     isFaceCaptureActive: Boolean,
@@ -1621,204 +1600,245 @@ private fun AppNavHost(
     onExportStudentVector: (StudentEntity) -> Unit,
     onOpenCompactMenu: (() -> Unit)? = null
 ) {
-    NavHost(
-        navController = navController,
-        startDestination = AppRoute.CheckIn
-    ) {
-        composable<AppRoute.CheckIn> {
-            CheckInScreen(
-                checkInState = checkInState,
-                detectedFaceBoxes = detectedFaceBoxes,
-                scannerSnapshot = scannerSnapshot,
-                isCameraScanningActive = isCameraScanningActive,
-                todayCount = todayPresentCount,
-                shortDate = shortDate,
-                currentTime = currentTime,
-                settings = settings,
-                castState = castState,
-                students = students,
-                faceEngine = viewModel.faceEngine,
-                metricsTracker = viewModel.metricsTracker,
-                showInlineCastButton = showInlineCastButton,
-                isFullscreen = isScanFullscreen,
-                onToggleFullscreen = onToggleScanFullscreen,
-                onSetCameraScanningActive = viewModel::setCameraScanningActive,
-                canAcceptLiveFrame = viewModel::canAcceptLiveCameraFrame,
-                onLiveCameraFrame = viewModel::updateLiveCameraFrame,
-                onFaceBoxesUpdated = viewModel::updateDetectedFaceBoxes,
-                onScannerSnapshotUpdated = viewModel::updateScannerSnapshot,
-                onMarkScannerState = viewModel::markScannerState,
-                onFaceCaptured = viewModel::onLiveFaceCaptured,
-                onQrScanned = viewModel::onQrBadgeScanned,
-                onAmbientCueDetected = viewModel::onAmbientCueDetected,
-                onManualCheckIn = viewModel::triggerManualCheckIn,
-                onTriggerUnknown = viewModel::triggerUnknownDemo,
-                onReturnToDetection = viewModel::returnToDetection,
-                onPauseAutoReturn = viewModel::pauseAutoReturn,
-                onOpenCastSheet = onOpenCastSheet,
-                weeklyMeals = weeklyMeals,
-                todayMealDayIndex = todayMealDayIndex,
-                onOpenMealsManager = { onNavigate(AppRoute.Meals) },
-                onQuickEditMealDay = onQuickEditMealDay,
-                onIdleBack = onNavigateBack
-            )
+    val effectiveTabRoute = if (currentRoute == AppRoute.Dashboard) AppRoute.CheckIn else currentRoute
+    val cachedRoutes = remember { mutableStateListOf<AppRoute>(AppRoute.CheckIn) }
+    LaunchedEffect(effectiveTabRoute) {
+        if (effectiveTabRoute != AppRoute.TvDisplay && effectiveTabRoute !in cachedRoutes) {
+            cachedRoutes.add(effectiveTabRoute)
         }
+    }
 
-        composable<AppRoute.Meals> {
-            BackHandler(enabled = true) { onNavigateBack() }
-            MealsScreen(
-                meals = weeklyMeals,
-                customItems = customMealItems,
-                todayDayIndex = todayMealDayIndex,
-                onSaveMeal = { dayIdx, main, side, dessert, styleKey, mainPhotoUri, sidePhotoUri, dessertPhotoUri, isLastMinute ->
-                    viewModel.saveDayMeal(
-                        dayIndex = dayIdx,
-                        mainDish = main,
-                        sideDish = side,
-                        dessert = dessert,
-                        dishStyleKey = styleKey,
-                        mainPhotoUri = mainPhotoUri,
-                        sidePhotoUri = sidePhotoUri,
-                        dessertPhotoUri = dessertPhotoUri,
-                        isLastMinute = isLastMinute
-                    )
-                },
-                onSaveMealPhoto = viewModel::savePickedMealPhoto,
-                onAddCustomMealItem = viewModel::saveCustomMealItem,
-                onDeleteCustomMealItem = viewModel::deleteCustomMealItem,
-                onResetDefaults = viewModel::resetWeeklyMeals,
-                onOpenMenu = onOpenCompactMenu
-            )
+    if (effectiveTabRoute != AppRoute.TvDisplay) {
+        val routesToCompose = if (effectiveTabRoute !in cachedRoutes) {
+            cachedRoutes + effectiveTabRoute
+        } else {
+            cachedRoutes
         }
+        Layout(
+            modifier = Modifier.fillMaxSize(),
+            content = {
+                routesToCompose.forEach { route ->
+                    key(route) {
+                        val isActive = route == effectiveTabRoute
+                        Box(modifier = Modifier.layoutId(route)) {
+                            when (route) {
+                                AppRoute.CheckIn -> {
+                                    val detectedFaceBoxes by viewModel.detectedFaceBoxes.collectAsStateWithLifecycle()
+                                    val scannerSnapshot by viewModel.scannerSnapshot.collectAsStateWithLifecycle()
+                                    val shortDate by viewModel.currentShortDate.collectAsStateWithLifecycle()
+                                    val currentTime by viewModel.currentTime.collectAsStateWithLifecycle()
+                                    CheckInScreen(
+                                        checkInState = checkInState,
+                                        detectedFaceBoxes = detectedFaceBoxes,
+                                        scannerSnapshot = scannerSnapshot,
+                                        isCameraScanningActive = isCameraScanningActive && isActive,
+                                        todayCount = todayPresentCount,
+                                        shortDate = shortDate,
+                                        currentTime = currentTime,
+                                        settings = settings,
+                                        castState = castState,
+                                        students = students,
+                                        faceEngine = viewModel.faceEngine,
+                                        metricsTracker = viewModel.metricsTracker,
+                                        showInlineCastButton = showInlineCastButton,
+                                        isFullscreen = isScanFullscreen && isActive,
+                                        onToggleFullscreen = onToggleScanFullscreen,
+                                        onSetCameraScanningActive = viewModel::setCameraScanningActive,
+                                        canAcceptLiveFrame = viewModel::canAcceptLiveCameraFrame,
+                                        onLiveCameraFrame = viewModel::updateLiveCameraFrame,
+                                        onFaceBoxesUpdated = viewModel::updateDetectedFaceBoxes,
+                                        onScannerSnapshotUpdated = viewModel::updateScannerSnapshot,
+                                        onMarkScannerState = viewModel::markScannerState,
+                                        onFaceCaptured = viewModel::onLiveFaceCaptured,
+                                        onQrScanned = viewModel::onQrBadgeScanned,
+                                        onAmbientCueDetected = viewModel::onAmbientCueDetected,
+                                        onManualCheckIn = viewModel::triggerManualCheckIn,
+                                        onTriggerUnknown = viewModel::triggerUnknownDemo,
+                                        onReturnToDetection = viewModel::returnToDetection,
+                                        onPauseAutoReturn = viewModel::pauseAutoReturn,
+                                        onOpenCastSheet = onOpenCastSheet,
+                                        weeklyMeals = weeklyMeals,
+                                        todayMealDayIndex = todayMealDayIndex,
+                                        onOpenMealsManager = { onNavigate(AppRoute.Meals) },
+                                        onQuickEditMealDay = onQuickEditMealDay,
+                                        onIdleBack = onNavigateBack,
+                                        onOpenMenu = onOpenCompactMenu
+                                    )
+                                }
 
-        composable<AppRoute.Dashboard> {
-            LaunchedEffect(Unit) {
-                onNavigate(AppRoute.CheckIn)
+                                AppRoute.Meals -> {
+                                    MealsScreen(
+                                        meals = weeklyMeals,
+                                        customItems = customMealItems,
+                                        todayDayIndex = todayMealDayIndex,
+                                        onSaveMeal = { dayIdx, main, side, dessert, styleKey, mainPhotoUri, sidePhotoUri, dessertPhotoUri, isLastMinute ->
+                                            viewModel.saveDayMeal(
+                                                dayIndex = dayIdx,
+                                                mainDish = main,
+                                                sideDish = side,
+                                                dessert = dessert,
+                                                dishStyleKey = styleKey,
+                                                mainPhotoUri = mainPhotoUri,
+                                                sidePhotoUri = sidePhotoUri,
+                                                dessertPhotoUri = dessertPhotoUri,
+                                                isLastMinute = isLastMinute
+                                            )
+                                        },
+                                        onSaveMealPhoto = viewModel::savePickedMealPhoto,
+                                        onAddCustomMealItem = viewModel::saveCustomMealItem,
+                                        onDeleteCustomMealItem = viewModel::deleteCustomMealItem,
+                                        onResetDefaults = viewModel::resetWeeklyMeals,
+                                        isTabActive = isActive,
+                                        onOpenMenu = onOpenCompactMenu
+                                    )
+                                }
+
+                                AppRoute.Students -> {
+                                    StudentsScreen(
+                                        students = students,
+                                        classes = classes,
+                                        isFaceCaptureActive = isFaceCaptureActive,
+                                        onSaveStudent = viewModel::saveStudentAndReturnId,
+                                        onSaveProfilePhoto = viewModel::savePickedProfilePhoto,
+                                        onDeleteStudent = viewModel::deleteStudent,
+                                        onClearFaceVector = viewModel::clearStudentFaceVector,
+                                        onStartFaceCapture = onStartFaceCapture,
+                                        onInspectVectorUris = viewModel::inspectVectorPickerUris,
+                                        onAssignVectorRecord = viewModel::assignVectorRecordToStudent,
+                                        onExportStudentVector = onExportStudentVector,
+                                        onExportStudentsWithVectors = onExportVectorsJson,
+                                        onOpenStudentsImportDialog = onOpenStudentsImportDialog,
+                                        onOpenMenu = onOpenCompactMenu
+                                    )
+                                }
+
+                                AppRoute.Classes -> {
+                                    ClassesScreen(
+                                        classes = classes,
+                                        students = students,
+                                        todayAttendance = todayAttendance,
+                                        onAddClass = viewModel::addClass,
+                                        onUpdateClass = viewModel::updateClass,
+                                        onDeleteClass = viewModel::deleteClass,
+                                        onOpenMenu = onOpenCompactMenu
+                                    )
+                                }
+
+                                AppRoute.History -> {
+                                    val historySummary by viewModel.historySummary.collectAsStateWithLifecycle()
+                                    HistoryScreen(
+                                        summary = historySummary,
+                                        onDateChanged = viewModel::setHistoryDate,
+                                        onExportCsv = { dateKey -> onExportCsv(dateKey) },
+                                        onToggleAttendance = { row, markPresent ->
+                                            viewModel.updateHistoryAttendanceStatus(
+                                                student = row.student,
+                                                dateKey = historySummary.dateKey,
+                                                markPresent = markPresent
+                                            )
+                                        },
+                                        onOpenMenu = onOpenCompactMenu
+                                    )
+                                }
+
+                                AppRoute.Statistics -> {
+                                    val statsStrings = LocalHorizonStrings.current
+                                    val allAttendance by viewModel.allAttendance.collectAsStateWithLifecycle()
+                                    StatisticsScreen(
+                                        classes = classes,
+                                        students = students,
+                                        allAttendance = allAttendance,
+                                        weeklyMeals = weeklyMeals,
+                                        castState = castState,
+                                        isStatisticsCastActive = activeTvStatistics != null,
+                                        onCastToTv = { payload ->
+                                            val connected = viewModel.castStatisticsNow(payload)
+                                            if (!connected) {
+                                                viewModel.showMessage(statsStrings.tvStatsSelectDeviceHint)
+                                                onOpenCastSheet()
+                                            }
+                                        },
+                                        onRefreshCastPayload = { payload ->
+                                            viewModel.refreshStatisticsSnapshotIfActive(payload)
+                                        },
+                                        isTabActive = isActive,
+                                        onOpenMenu = onOpenCompactMenu
+                                    )
+                                }
+
+                                AppRoute.Settings -> {
+                                    val voiceAvailability by viewModel.voiceAvailability.collectAsStateWithLifecycle()
+                                    val dualDbUploadState by viewModel.dualDbUploadState.collectAsStateWithLifecycle()
+                                    val backups by viewModel.backups.collectAsStateWithLifecycle()
+                                    val zeroPhotosVerified by viewModel.zeroPhotosVerified.collectAsStateWithLifecycle()
+                                    val allAttendance by viewModel.allAttendance.collectAsStateWithLifecycle()
+                                    val performanceSnapshot by viewModel.performanceSnapshot.collectAsStateWithLifecycle()
+                                    val pendingSyncCount by viewModel.pendingSyncCount.collectAsStateWithLifecycle()
+                                    SettingsScreen(
+                                        currentSettings = settings,
+                                        backups = backups,
+                                        zeroPhotosVerified = zeroPhotosVerified,
+                                        enrolledFaceCount = students.count { it.hasEnrolledFace },
+                                        studentsCount = students.size,
+                                        classesCount = classes.size,
+                                        attendanceCount = allAttendance.size,
+                                        voiceAvailability = voiceAvailability,
+                                        licenseStatus = licenseStatus,
+                                        onOpenLicenseRenewScanner = onOpenLicenseRenewScanner,
+                                        onSaveSettings = viewModel::saveSettings,
+                                        onTestVoice = viewModel::testVoiceGreeting,
+                                        onSaveLocalSnapshot = viewModel::saveEncryptedLocalSnapshot,
+                                        onRequestExportFile = onRequestExportArchive,
+                                        onRequestImportFile = onRequestImportArchive,
+                                        onInspectLocalBackup = { fileName, pwd ->
+                                            val raw = viewModel.readLocalBackup(fileName)
+                                            if (raw == null) ArchiveInspectionResult.InvalidFormat
+                                            else viewModel.inspectArchive(raw, pwd)
+                                        },
+                                        onInspectRawArchive = viewModel::inspectArchive,
+                                        onApplyValidatedArchive = viewModel::applyValidatedArchive,
+                                        onExportCsv = { onExportCsv(null) },
+                                        onExportDualDatabases = onExportDualDatabases,
+                                        onExportVectorsJson = onExportVectorsJson,
+                                        dualDbUploadState = dualDbUploadState,
+                                        onPrepareDualDbUpload = viewModel::prepareDualDbUploadDialog,
+                                        onInspectPickedDualDbUris = viewModel::inspectPickedDualDbUris,
+                                        onLoadPublicEcoleIntoDialog = viewModel::loadPublicEcoleIntoUploadDialog,
+                                        onChangeDualDbImportMode = viewModel::setDualDbImportMode,
+                                        onReassignUploadedVector = viewModel::reassignUploadedVector,
+                                        onClearPendingArchiveInUploadState = viewModel::clearPendingArchiveInUploadState,
+                                        onConfirmApplyDualDbUpload = viewModel::confirmApplyDualDbUpload,
+                                        onClearDualDbUploadState = viewModel::clearDualDbUploadState,
+                                        onPurgeBiometrics = viewModel::purgeBiometrics,
+                                        onOpenTvDisplay = { onNavigate(AppRoute.TvDisplay) },
+                                        performanceSnapshot = performanceSnapshot,
+                                        pendingSyncCount = pendingSyncCount,
+                                        onOpenMenu = onOpenCompactMenu
+                                    )
+                                }
+
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+            }
+        ) { measurables, constraints ->
+            val activeMeasurable = measurables.firstOrNull { it.layoutId == effectiveTabRoute }
+            val placeable = activeMeasurable?.measure(constraints)
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                placeable?.placeRelative(0, 0)
             }
         }
-
-        composable<AppRoute.Students> {
-            BackHandler(enabled = true) { onNavigateBack() }
-            StudentsScreen(
-                students = students,
-                classes = classes,
-                isFaceCaptureActive = isFaceCaptureActive,
-                onSaveStudent = viewModel::saveStudentAndReturnId,
-                onSaveProfilePhoto = viewModel::savePickedProfilePhoto,
-                onDeleteStudent = viewModel::deleteStudent,
-                onClearFaceVector = viewModel::clearStudentFaceVector,
-                onStartFaceCapture = onStartFaceCapture,
-                onInspectVectorUris = viewModel::inspectVectorPickerUris,
-                onAssignVectorRecord = viewModel::assignVectorRecordToStudent,
-                onExportStudentVector = onExportStudentVector,
-                onExportStudentsWithVectors = onExportVectorsJson,
-                onOpenStudentsImportDialog = onOpenStudentsImportDialog,
-                onOpenMenu = onOpenCompactMenu
-            )
-        }
-
-        composable<AppRoute.Classes> {
-            BackHandler(enabled = true) { onNavigateBack() }
-            ClassesScreen(
-                classes = classes,
-                students = students,
-                todayAttendance = todayAttendance,
-                onAddClass = viewModel::addClass,
-                onUpdateClass = viewModel::updateClass,
-                onDeleteClass = viewModel::deleteClass,
-                onOpenMenu = onOpenCompactMenu
-            )
-        }
-
-        composable<AppRoute.History> {
-            BackHandler(enabled = true) { onNavigateBack() }
-            HistoryScreen(
-                summary = historySummary,
-                onDateChanged = viewModel::setHistoryDate,
-                onExportCsv = { dateKey -> onExportCsv(dateKey) },
-                onToggleAttendance = { row, markPresent ->
-                    viewModel.updateHistoryAttendanceStatus(
-                        student = row.student,
-                        dateKey = historySummary.dateKey,
-                        markPresent = markPresent
-                    )
-                },
-                onOpenMenu = onOpenCompactMenu
-            )
-        }
-
-        composable<AppRoute.Statistics> {
-            BackHandler(enabled = true) { onNavigateBack() }
-            val statsStrings = LocalHorizonStrings.current
-            StatisticsScreen(
-                classes = classes,
-                students = students,
-                allAttendance = allAttendance,
-                weeklyMeals = weeklyMeals,
-                castState = castState,
-                isStatisticsCastActive = activeTvStatistics != null,
-                onCastToTv = { payload ->
-                    val connected = viewModel.castStatisticsNow(payload)
-                    if (!connected) {
-                        viewModel.showMessage(statsStrings.tvStatsSelectDeviceHint)
-                        onOpenCastSheet()
-                    }
-                },
-                onRefreshCastPayload = { payload ->
-                    viewModel.refreshStatisticsSnapshotIfActive(payload)
-                },
-                onOpenMenu = onOpenCompactMenu
-            )
-        }
-
-        composable<AppRoute.Settings> {
-            BackHandler(enabled = true) { onNavigateBack() }
-            val voiceAvailability by viewModel.voiceAvailability.collectAsStateWithLifecycle()
-            val dualDbUploadState by viewModel.dualDbUploadState.collectAsStateWithLifecycle()
-            SettingsScreen(
-                currentSettings = settings,
-                backups = backups,
-                zeroPhotosVerified = zeroPhotosVerified,
-                enrolledFaceCount = students.count { it.hasEnrolledFace },
-                studentsCount = students.size,
-                classesCount = classes.size,
-                attendanceCount = allAttendance.size,
-                voiceAvailability = voiceAvailability,
-                licenseStatus = licenseStatus,
-                onOpenLicenseRenewScanner = onOpenLicenseRenewScanner,
-                onSaveSettings = viewModel::saveSettings,
-                onTestVoice = viewModel::testVoiceGreeting,
-                onSaveLocalSnapshot = viewModel::saveEncryptedLocalSnapshot,
-                onRequestExportFile = onRequestExportArchive,
-                onRequestImportFile = onRequestImportArchive,
-                onInspectLocalBackup = { fileName, pwd ->
-                    val raw = viewModel.readLocalBackup(fileName)
-                    if (raw == null) ArchiveInspectionResult.InvalidFormat
-                    else viewModel.inspectArchive(raw, pwd)
-                },
-                onInspectRawArchive = viewModel::inspectArchive,
-                onApplyValidatedArchive = viewModel::applyValidatedArchive,
-                onExportCsv = { onExportCsv(null) },
-                onExportDualDatabases = onExportDualDatabases,
-                onExportVectorsJson = onExportVectorsJson,
-                dualDbUploadState = dualDbUploadState,
-                onPrepareDualDbUpload = viewModel::prepareDualDbUploadDialog,
-                onInspectPickedDualDbUris = viewModel::inspectPickedDualDbUris,
-                onLoadPublicEcoleIntoDialog = viewModel::loadPublicEcoleIntoUploadDialog,
-                onChangeDualDbImportMode = viewModel::setDualDbImportMode,
-                onReassignUploadedVector = viewModel::reassignUploadedVector,
-                onClearPendingArchiveInUploadState = viewModel::clearPendingArchiveInUploadState,
-                onConfirmApplyDualDbUpload = viewModel::confirmApplyDualDbUpload,
-                onClearDualDbUploadState = viewModel::clearDualDbUploadState,
-                onPurgeBiometrics = viewModel::purgeBiometrics,
-                onOpenTvDisplay = { onNavigate(AppRoute.TvDisplay) },
-                performanceSnapshot = performanceSnapshot,
-                pendingSyncCount = pendingSyncCount,
-                onOpenMenu = onOpenCompactMenu
-            )
-        }
-
-        composable<AppRoute.TvDisplay> {
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) {
+            val latestToday by viewModel.latestTodayAttendance.collectAsStateWithLifecycle()
+            val activeTvOverlayEvent by viewModel.activeTvOverlayEvent.collectAsStateWithLifecycle()
+            val remoteLiveStreamUrl by viewModel.remoteLiveStreamUrl.collectAsStateWithLifecycle()
+            val remoteTvStatus by viewModel.remoteTvStatus.collectAsStateWithLifecycle()
+            val tvReceiverListening by viewModel.tvReceiverListening.collectAsStateWithLifecycle()
+            val fullDate by viewModel.currentFullDate.collectAsStateWithLifecycle()
+            val currentTime by viewModel.currentTime.collectAsStateWithLifecycle()
             val localLatestStudent = remember(latestToday, students) {
                 latestToday?.let { rec -> students.find { it.id == rec.studentId } }
             }
@@ -1870,20 +1890,21 @@ private fun AppNavHost(
             val effectiveTodayMeal = remember(weeklyMeals, todayMealDayIndex, remoteTvStatus) {
                 val localMeal = weeklyMeals.find { it.dayIndex == todayMealDayIndex }
                     ?: MealPlanEntity.defaultWeekMeals()[todayMealDayIndex.coerceIn(0, 4)]
-                val remoteMain = remoteTvStatus?.todayMealMainDish?.takeIf { it.isNotBlank() }
-                if (remoteMain != null) {
-                    val dayIdx = remoteTvStatus.todayMealDayIndex ?: todayMealDayIndex
+                val remoteStatus = remoteTvStatus
+                val remoteMain = remoteStatus?.todayMealMainDish?.takeIf { it.isNotBlank() }
+                if (remoteStatus != null && remoteMain != null) {
+                    val dayIdx = remoteStatus.todayMealDayIndex ?: todayMealDayIndex
                     MealPlanEntity(
                         dayIndex = dayIdx,
                         mainDish = remoteMain,
-                        sideDish = remoteTvStatus.todayMealSideDish,
-                        dessert = remoteTvStatus.todayMealDessert,
-                        dishStyleKey = remoteTvStatus.todayMealStyleKey.ifBlank {
+                        sideDish = remoteStatus.todayMealSideDish,
+                        dessert = remoteStatus.todayMealDessert,
+                        dishStyleKey = remoteStatus.todayMealStyleKey.ifBlank {
                             MealPlanEntity.inferStyleKeyFromDish(remoteMain, dayIdx)
                         },
-                        mainPhotoUri = remoteTvStatus.todayMealMainPhotoUri,
-                        sidePhotoUri = remoteTvStatus.todayMealSidePhotoUri,
-                        dessertPhotoUri = remoteTvStatus.todayMealDessertPhotoUri
+                        mainPhotoUri = remoteStatus.todayMealMainPhotoUri,
+                        sidePhotoUri = remoteStatus.todayMealSidePhotoUri,
+                        dessertPhotoUri = remoteStatus.todayMealDessertPhotoUri
                     )
                 } else {
                     localMeal

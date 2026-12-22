@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Search
@@ -70,6 +71,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +81,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.absence.AbsenceAnalytics
 import com.example.data.local.entity.StudentEntity
+import com.example.data.local.entity.absence.SmsStatus
+import com.example.metrics.PerformanceMetricsTracker
 import com.example.ui.viewmodel.AbsenceViewModel
+import com.example.vision.FaceRecognitionEngine
 import kotlinx.coroutines.launch
 
 enum class AbsenceTab(
@@ -92,13 +98,19 @@ enum class AbsenceTab(
     STUDENTS("Élèves", Icons.Rounded.Groups, "abs_nav_students"),
     STATS("Stats", Icons.Rounded.BarChart, "abs_nav_stats"),
     SMS("SMS", Icons.Rounded.NotificationsActive, "abs_nav_sms"),
+    SCHEDULE("Horaires", Icons.Outlined.Schedule, "abs_nav_schedule"),
     SETTINGS("Paramètres", Icons.Rounded.Settings, "abs_nav_settings")
 }
 
 @Composable
 fun AbsenceSpaceHost(
     viewModel: AbsenceViewModel,
-    onSwitchSpace: () -> Unit
+    onSwitchSpace: () -> Unit,
+    initialTabName: String? = null,
+    initialRollCallClassName: String? = null,
+    onInitialTargetConsumed: () -> Unit = {},
+    faceEngine: FaceRecognitionEngine? = null,
+    metricsTracker: PerformanceMetricsTracker = remember { PerformanceMetricsTracker() }
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val classes by viewModel.classes.collectAsStateWithLifecycle()
@@ -109,8 +121,15 @@ fun AbsenceSpaceHost(
     val allCalls by viewModel.allCalls.collectAsStateWithLifecycle()
     val allRecords by viewModel.allRecords.collectAsStateWithLifecycle()
     val allLateRecords by viewModel.allLateRecords.collectAsStateWithLifecycle()
+    val allJustifications by viewModel.allJustifications.collectAsStateWithLifecycle()
     val templates by viewModel.templates.collectAsStateWithLifecycle()
     val smsNotifications by viewModel.smsNotifications.collectAsStateWithLifecycle()
+    val absStrings = remember(settings.language) {
+        absenceStringsForLanguage(settings.language)
+    }
+    val absExtraStrings = remember(settings.language) {
+        absenceExtraStringsForLanguage(settings.language)
+    }
     val users by viewModel.users.collectAsStateWithLifecycle()
     val auditLogs by viewModel.auditLogs.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
@@ -131,6 +150,7 @@ fun AbsenceSpaceHost(
     val activeTab = remember(activeTabName) { AbsenceTab.valueOf(activeTabName) }
     var activeRollCallClassName by rememberSaveable { mutableStateOf<String?>(null) }
     var activeStudentId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var showQuickScanDialog by rememberSaveable { mutableStateOf(false) }
 
     val csvExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -138,6 +158,20 @@ fun AbsenceSpaceHost(
     val pdfExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri -> if (uri != null) viewModel.exportPdfToUri(uri) }
+
+    LaunchedEffect(initialTabName, initialRollCallClassName) {
+        if (initialTabName != null || initialRollCallClassName != null) {
+            activeStudentId = null
+            if (initialTabName != null && runCatching { AbsenceTab.valueOf(initialTabName) }.isSuccess) {
+                activeTabName = initialTabName
+            }
+            if (initialRollCallClassName != null) {
+                activeTabName = AbsenceTab.ROLL_CALL.name
+                activeRollCallClassName = initialRollCallClassName
+            }
+            onInitialTargetConsumed()
+        }
+    }
 
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
@@ -163,8 +197,8 @@ fun AbsenceSpaceHost(
     val kpis = remember(classes, students, allRecords, allCalls, allLateRecords, dateRange, levelFilter, classFilter) {
         viewModel.computeKpisForCurrentScope(classes, students, allRecords, allCalls, allLateRecords, dateRange, levelFilter, classFilter)
     }
-    val trendPoints = remember(selectedDateKey, classes, allRecords, allLateRecords, levelFilter, classFilter) {
-        viewModel.compute7DayTrend(selectedDateKey, classes, allRecords, allLateRecords, levelFilter, classFilter)
+    val trendPoints = remember(selectedDateKey, classes, allRecords, allLateRecords, levelFilter, classFilter, absStrings.languageCode) {
+        viewModel.compute7DayTrend(selectedDateKey, classes, allRecords, allLateRecords, levelFilter, classFilter, absStrings.locale)
     }
     val classCards = remember(classes, students, allCalls, allRecords, selectedDateKey, activeSession, currentUser) {
         viewModel.buildClassCardsForSession(classes, students, allCalls, allRecords, selectedDateKey, activeSession, currentUser)
@@ -172,8 +206,11 @@ fun AbsenceSpaceHost(
     val levelSummaries = remember(levels, classCards) {
         viewModel.buildLevelSummaries(levels, classCards)
     }
-    val atRiskStudents = remember(students, allRecords, allLateRecords) {
-        viewModel.computeAtRiskStudents(students, allRecords, allLateRecords)
+    val atRiskStudents = remember(students, allRecords, allLateRecords, absStrings.isArabic) {
+        viewModel.computeAtRiskStudents(students, allRecords, allLateRecords, absStrings.isArabic)
+    }
+    val pendingSmsCount = remember(smsNotifications) {
+        smsNotifications.count { it.status == SmsStatus.PENDING || it.status == SmsStatus.SCHEDULED }
     }
 
     val contentBody: @Composable (Modifier) -> Unit = { bodyMod ->
@@ -189,6 +226,7 @@ fun AbsenceSpaceHost(
                         sessions = sessions,
                         allRecords = allRecords,
                         allLateRecords = allLateRecords,
+                        allJustifications = allJustifications,
                         onBack = { activeStudentId = null },
                         onUpdateParentContact = { phone, name -> viewModel.updateParentContact(activeStu.id, phone, name) },
                         onJustifyRecord = { rec, reason, docRef -> viewModel.justifyRecord(rec, reason, docRef) }
@@ -209,6 +247,10 @@ fun AbsenceSpaceHost(
                         dateKey = selectedDateKey,
                         session = activeSession,
                         students = classStudents,
+                        allStudents = students.filter { it.isActive },
+                        settings = settings,
+                        faceEngine = faceEngine,
+                        metricsTracker = metricsTracker,
                         existingCall = existingCall,
                         existingRecords = existingRecords,
                         onBack = { activeRollCallClassName = null },
@@ -241,6 +283,7 @@ fun AbsenceSpaceHost(
                         trendPoints = trendPoints,
                         levelSummaries = levelSummaries,
                         classCards = classCards,
+                        atRiskStudents = atRiskStudents,
                         onChangePeriod = { viewModel.setPeriodFilter(it) },
                         onChangeLevelFilter = { viewModel.setLevelFilter(it) },
                         onChangeClassFilter = { viewModel.setClassFilter(it) },
@@ -251,7 +294,8 @@ fun AbsenceSpaceHost(
                         onQuickOpenLate = { activeTabName = AbsenceTab.LATE.name },
                         onQuickOpenSms = { activeTabName = AbsenceTab.SMS.name },
                         onQuickOpenStats = { activeTabName = AbsenceTab.STATS.name },
-                        onQuickOpenSettings = { activeTabName = AbsenceTab.SETTINGS.name }
+                        onQuickOpenSettings = { activeTabName = AbsenceTab.SETTINGS.name },
+                        onOpenStudent = { stuId -> activeStudentId = stuId }
                     )
                 }
                 activeTab == AbsenceTab.ROLL_CALL -> {
@@ -265,7 +309,10 @@ fun AbsenceSpaceHost(
                         onNextDay = { viewModel.setSelectedDate(AbsenceAnalytics.dateKeyOffsetDays(selectedDateKey, 1)) },
                         onToday = { viewModel.setSelectedDate(AbsenceAnalytics.currentDateKey()) },
                         onSelectSession = { viewModel.setSelectedSessionId(it) },
-                        onOpenClassRollCall = { cls -> activeRollCallClassName = cls.name }
+                        onOpenClassRollCall = { cls -> activeRollCallClassName = cls.name },
+                        onOpenQuickScan = if (activeSession != null && students.isNotEmpty()) {
+                            { showQuickScanDialog = true }
+                        } else null
                     )
                 }
                 activeTab == AbsenceTab.LATE -> {
@@ -315,7 +362,27 @@ fun AbsenceSpaceHost(
                         onSendBatch = viewModel::sendSmsBatch,
                         onRetrySms = viewModel::retrySms,
                         onCancelSms = viewModel::cancelSms,
-                        onSaveTemplate = viewModel::saveTemplate
+                        onSaveTemplate = viewModel::saveTemplate,
+                        students = students,
+                        classes = classes,
+                        onSendCustomSms = { selected, body, eventLabel, sendNow, isArMsg ->
+                            viewModel.sendCustomSmsBatch(
+                                selectedStudents = selected,
+                                messageTemplate = body,
+                                eventLabel = eventLabel,
+                                sendImmediately = sendNow,
+                                dateKey = selectedDateKey,
+                                isArabicMessage = isArMsg
+                            )
+                        }
+                    )
+                }
+                activeTab == AbsenceTab.SCHEDULE -> {
+                    AbsenceScheduleScreen(
+                        sessions = sessions,
+                        onSaveSession = viewModel::saveSession,
+                        onDeleteSession = viewModel::deleteSession,
+                        onResetDefaultSchedule = viewModel::resetSessionsToDefault
                     )
                 }
                 activeTab == AbsenceTab.SETTINGS -> {
@@ -345,43 +412,54 @@ fun AbsenceSpaceHost(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 720.dp
+    androidx.compose.material3.MaterialTheme(
+        colorScheme = AbsPurpleLightColorScheme
+    ) {
+        CompositionLocalProvider(
+            LocalAbsenceStrings provides absStrings,
+            LocalAbsenceExtraStrings provides absExtraStrings,
+            LocalLayoutDirection provides absStrings.layoutDirection
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWide = maxWidth >= 720.dp
 
-        if (isWide) {
-            Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { innerPadding ->
-                Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                    AbsencePurpleSidebar(
-                        schoolName = settings.schoolName.ifBlank { "École Horizon" },
-                        userName = currentUser.displayName,
-                        userRole = currentUser.role,
-                        activeTab = activeTab,
-                        onSelectTab = {
-                            activeStudentId = null
-                            activeRollCallClassName = null
-                            activeTabName = it.name
-                        },
-                        onSwitchSpace = onSwitchSpace
-                    )
-                    Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                        if (activeStudentId == null && activeRollCallClassName == null) {
-                            AbsTopBar(
-                                title = tabTopBarTitle(activeTab),
-                                onBack = { if (activeTab != AbsenceTab.DASHBOARD) activeTabName = AbsenceTab.DASHBOARD.name else onSwitchSpace() },
-                                rightIcon = tabRightIcon(activeTab),
-                                onRightClick = {
-                                    activeTabName = when (activeTab) {
-                                        AbsenceTab.DASHBOARD -> AbsenceTab.STATS.name
-                                        AbsenceTab.SMS -> AbsenceTab.SETTINGS.name
-                                        else -> AbsenceTab.DASHBOARD.name
+            if (isWide) {
+                Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { innerPadding ->
+                    Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                        AbsencePurpleSidebar(
+                            schoolName = settings.schoolName.ifBlank { absStrings.appTitle },
+                            userName = currentUser.displayName,
+                            userRole = currentUser.role,
+                            activeTab = activeTab,
+                            isArabic = absStrings.isArabic,
+                            onToggleLanguage = { next -> viewModel.updateSettings { it.copy(language = next) } },
+                            onSelectTab = {
+                                activeStudentId = null
+                                activeRollCallClassName = null
+                                activeTabName = it.name
+                            },
+                            onSwitchSpace = onSwitchSpace
+                        )
+                        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                            if (activeStudentId == null && activeRollCallClassName == null) {
+                                AbsTopBar(
+                                    title = tabTopBarTitle(activeTab, absStrings),
+                                    onBack = { if (activeTab != AbsenceTab.DASHBOARD) activeTabName = AbsenceTab.DASHBOARD.name else onSwitchSpace() },
+                                    rightIcon = Icons.Rounded.Notifications,
+                                    rightContentDescription = absExtraStrings.scheduleNotificationsDesc,
+                                    rightTestTag = "abs_topbar_notifications_btn",
+                                    rightBadgeCount = pendingSmsCount,
+                                    onRightClick = {
+                                        activeStudentId = null
+                                        activeRollCallClassName = null
+                                        activeTabName = AbsenceTab.SMS.name
                                     }
-                                }
-                            )
+                                )
+                            }
+                            contentBody(Modifier.weight(1f).fillMaxWidth())
                         }
-                        contentBody(Modifier.weight(1f).fillMaxWidth())
                     }
                 }
-            }
         } else {
             val bottomTabs = remember {
                 listOf(AbsenceTab.DASHBOARD, AbsenceTab.ROLL_CALL, AbsenceTab.LATE, AbsenceTab.STUDENTS, AbsenceTab.SMS)
@@ -390,10 +468,12 @@ fun AbsenceSpaceHost(
                 drawerState = drawerState,
                 drawerContent = {
                     AbsencePurpleSidebar(
-                        schoolName = settings.schoolName.ifBlank { "École Horizon" },
+                        schoolName = settings.schoolName.ifBlank { absStrings.appTitle },
                         userName = currentUser.displayName,
                         userRole = currentUser.role,
                         activeTab = activeTab,
+                        isArabic = absStrings.isArabic,
+                        onToggleLanguage = { next -> viewModel.updateSettings { it.copy(language = next) } },
                         onSelectTab = {
                             scope.launch { drawerState.close() }
                             activeStudentId = null
@@ -413,50 +493,91 @@ fun AbsenceSpaceHost(
                     topBar = {
                         if (activeStudentId == null && activeRollCallClassName == null) {
                             AbsTopBar(
-                                title = tabTopBarTitle(activeTab),
+                                title = tabTopBarTitle(activeTab, absStrings),
                                 onBack = {
                                     if (activeTab != AbsenceTab.DASHBOARD) activeTabName = AbsenceTab.DASHBOARD.name
                                     else onSwitchSpace()
                                 },
-                                rightIcon = tabRightIcon(activeTab),
-                                rightTestTag = "switch_space_topbar_btn",
+                                rightIcon = Icons.Rounded.Notifications,
+                                rightContentDescription = absExtraStrings.scheduleNotificationsDesc,
+                                rightTestTag = "abs_topbar_notifications_btn",
+                                rightBadgeCount = pendingSmsCount,
                                 onRightClick = {
-                                    when (activeTab) {
-                                        AbsenceTab.DASHBOARD -> activeTabName = AbsenceTab.STATS.name
-                                        AbsenceTab.ROLL_CALL -> activeTabName = AbsenceTab.DASHBOARD.name
-                                        else -> onSwitchSpace()
-                                    }
+                                    activeStudentId = null
+                                    activeRollCallClassName = null
+                                    activeTabName = AbsenceTab.SMS.name
                                 }
                             )
                         }
                     },
                     bottomBar = {
                         if (activeStudentId == null && activeRollCallClassName == null && activeTab != AbsenceTab.SETTINGS) {
-                            Surface(
-                                color = AbsColors.CardWhite,
-                                shadowElevation = 10.dp,
-                                border = BorderStroke(1.dp, AbsColors.LavenderBorder)
-                            ) {
-                                NavigationBar(
-                                    containerColor = AbsColors.CardWhite,
-                                    tonalElevation = 0.dp,
-                                    modifier = Modifier.navigationBarsPadding()
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Surface(
+                                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                                    color = AbsColors.CardWhite,
+                                    shadowElevation = 12.dp,
+                                    border = BorderStroke(1.dp, AbsColors.LavenderBorder)
                                 ) {
-                                    bottomTabs.forEach { tab ->
-                                        NavigationBarItem(
-                                            selected = activeTab == tab,
-                                            onClick = { activeTabName = tab.name },
-                                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                            label = { Text(tab.label, fontSize = 11.sp, maxLines = 1) },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = AbsColors.PurplePrimary,
-                                                selectedTextColor = AbsColors.PurplePrimary,
-                                                unselectedIconColor = AbsColors.TextSecondary,
-                                                unselectedTextColor = AbsColors.TextSecondary,
-                                                indicatorColor = AbsColors.PurpleSoft
-                                            ),
-                                            modifier = Modifier.testTag(tab.testTag)
-                                        )
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        // Subtle sweeping purple ribbon at the very bottom edge matching mockup
+                                        androidx.compose.foundation.Canvas(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(16.dp)
+                                                .align(Alignment.BottomCenter)
+                                        ) {
+                                            val w = size.width
+                                            val h = size.height
+                                            val wave = androidx.compose.ui.graphics.Path().apply {
+                                                moveTo(0f, h * 0.25f)
+                                                cubicTo(w * 0.28f, h * 0.95f, w * 0.68f, -h * 0.2f, w, h * 0.45f)
+                                                lineTo(w, h)
+                                                lineTo(0f, h)
+                                                close()
+                                            }
+                                            drawPath(
+                                                path = wave,
+                                                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                                    listOf(AbsColors.PurpleLight.copy(alpha = 0.55f), AbsColors.PurplePrimary.copy(alpha = 0.72f))
+                                                )
+                                            )
+                                        }
+                                        NavigationBar(
+                                            containerColor = Color.Transparent,
+                                            tonalElevation = 0.dp,
+                                            modifier = Modifier.navigationBarsPadding()
+                                        ) {
+                                            bottomTabs.forEach { tab ->
+                                                val isSelected = activeTab == tab
+                                                NavigationBarItem(
+                                                    selected = isSelected,
+                                                    onClick = { activeTabName = tab.name },
+                                                    icon = {
+                                                        Icon(
+                                                            tab.icon,
+                                                            contentDescription = localizedTabShortLabel(tab, absStrings)
+                                                        )
+                                                    },
+                                                    label = {
+                                                        Text(
+                                                            localizedTabShortLabel(tab, absStrings),
+                                                            fontSize = 10.5.sp,
+                                                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                                            maxLines = 1
+                                                        )
+                                                    },
+                                                    colors = NavigationBarItemDefaults.colors(
+                                                        selectedIconColor = AbsColors.PurplePrimary,
+                                                        selectedTextColor = AbsColors.PurplePrimary,
+                                                        unselectedIconColor = AbsColors.TextPrimary.copy(alpha = 0.78f),
+                                                        unselectedTextColor = AbsColors.TextSecondary,
+                                                        indicatorColor = AbsColors.PurpleSoft
+                                                    ),
+                                                    modifier = Modifier.testTag(tab.testTag)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -468,24 +589,50 @@ fun AbsenceSpaceHost(
             }
         }
     }
+    }
+            if (showQuickScanDialog && activeSession != null) {
+                AbsenceQuickScanDialog(
+                    dateKey = selectedDateKey,
+                    session = activeSession,
+                    students = students.filter { it.isActive },
+                    settings = settings,
+                    faceEngine = faceEngine,
+                    metricsTracker = metricsTracker,
+                    onMarkStudent = { stu, targetStatus, methodLabel ->
+                        viewModel.recordQuickScanAttendance(
+                            student = stu,
+                            session = activeSession,
+                            dateKey = selectedDateKey,
+                            targetStatus = targetStatus,
+                            methodLabel = methodLabel
+                        )
+                    },
+                    onDismiss = { showQuickScanDialog = false }
+                )
+            }
+    }
 }
 
-private fun tabTopBarTitle(tab: AbsenceTab): String = when (tab) {
-    AbsenceTab.DASHBOARD -> "Espace Absences"
-    AbsenceTab.ROLL_CALL -> "Faire l'appel"
-    AbsenceTab.LATE -> "Retards"
-    AbsenceTab.STUDENTS -> "Élèves"
-    AbsenceTab.STATS -> "Statistiques"
-    AbsenceTab.SMS -> "Notifications SMS"
-    AbsenceTab.SETTINGS -> "Paramètres"
+private fun localizedTabShortLabel(tab: AbsenceTab, s: AbsenceStrings): String = when (tab) {
+    AbsenceTab.DASHBOARD -> if (s.isArabic) "الرئيسية" else "Tableau"
+    AbsenceTab.ROLL_CALL -> if (s.isArabic) "المناداة" else "Appel"
+    AbsenceTab.LATE -> if (s.isArabic) "التأخر" else "Retards"
+    AbsenceTab.STUDENTS -> if (s.isArabic) "التلاميذ" else "Élèves"
+    AbsenceTab.STATS -> if (s.isArabic) "إحصاء" else "Stats"
+    AbsenceTab.SMS -> "SMS"
+    AbsenceTab.SCHEDULE -> if (s.isArabic) "التوقيت" else "Horaires"
+    AbsenceTab.SETTINGS -> if (s.isArabic) "إعدادات" else "Paramètres"
 }
 
-private fun tabRightIcon(tab: AbsenceTab): ImageVector = when (tab) {
-    AbsenceTab.DASHBOARD -> Icons.Rounded.BarChart
-    AbsenceTab.ROLL_CALL -> Icons.Rounded.Home
-    AbsenceTab.SMS -> Icons.Rounded.Send
-    AbsenceTab.SETTINGS -> Icons.Rounded.Settings
-    else -> Icons.Rounded.SwapHoriz
+private fun tabTopBarTitle(tab: AbsenceTab, s: AbsenceStrings): String = when (tab) {
+    AbsenceTab.DASHBOARD -> s.tabDashboard
+    AbsenceTab.ROLL_CALL -> s.tabRollCall
+    AbsenceTab.LATE -> s.tabLate
+    AbsenceTab.STUDENTS -> s.tabStudents
+    AbsenceTab.STATS -> s.tabStats
+    AbsenceTab.SMS -> s.tabSms
+    AbsenceTab.SCHEDULE -> if (s.isArabic) "التوقيت والحصص" else "Horaires"
+    AbsenceTab.SETTINGS -> s.tabSettings
 }
 
 @Composable
@@ -494,65 +641,267 @@ private fun AbsencePurpleSidebar(
     userName: String,
     userRole: String,
     activeTab: AbsenceTab,
+    isArabic: Boolean,
+    onToggleLanguage: (String) -> Unit,
     onSelectTab: (AbsenceTab) -> Unit,
     onSwitchSpace: () -> Unit
 ) {
-    Column(
+    val s = LocalAbsenceStrings.current
+    val x = LocalAbsenceExtraStrings.current
+    Box(
         modifier = Modifier
-            .width(238.dp)
+            .width(258.dp)
             .fillMaxHeight()
-            .background(Brush.verticalGradient(listOf(AbsColors.PurpleDeep, AbsColors.PurplePrimary)))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+            .background(
+                Brush.verticalGradient(
+                    listOf(AbsColors.PurpleDeep, AbsColors.PurpleDark, AbsColors.PurplePrimary)
+                )
+            )
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text("ESPACE ABSENCES", color = Color.White.copy(alpha = 0.72f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Text(schoolName, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(4.dp))
-            Text("$userName ($userRole)", color = Color.White.copy(alpha = 0.78f), fontSize = 11.sp)
-            Spacer(Modifier.height(16.dp))
+        // Subtle translucent royal-violet wave accents
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val topWave = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0f, 0f)
+                lineTo(w, 0f)
+                lineTo(w, h * 0.16f)
+                cubicTo(w * 0.65f, h * 0.24f, w * 0.35f, h * 0.10f, 0f, h * 0.20f)
+                close()
+            }
+            drawPath(path = topWave, color = Color.White.copy(alpha = 0.08f))
+            val bottomWave = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0f, h * 0.88f)
+                cubicTo(w * 0.35f, h * 0.82f, w * 0.65f, h * 0.96f, w, h * 0.84f)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            drawPath(path = bottomWave, color = Color.White.copy(alpha = 0.07f))
+        }
 
-            Column(
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                AbsenceTab.entries.forEach { tab ->
-                    val selected = tab == activeTab
-                    Row(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                // Header card with circular school emblem & user avatar pill
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                ) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) Color.White.copy(alpha = 0.22f) else Color.Transparent)
-                            .clickable { onSelectTab(tab) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                            .testTag(tab.testTag),
-                        verticalAlignment = Alignment.CenterVertically
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.20f)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(tab.icon, contentDescription = tab.label, tint = Color.White, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text(tab.label, color = Color.White, fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium)
+                        Icon(
+                            imageVector = Icons.Rounded.Groups,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            s.tabDashboard.uppercase(),
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            schoolName,
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // User role pill
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = userName.take(1).uppercase(),
+                                color = AbsColors.PurpleDeep,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                userName,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                x.localizedRole(userRole),
+                                color = Color.White.copy(alpha = 0.80f),
+                                fontSize = 10.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // All 7 navigation sections in exact original order
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AbsenceTab.entries.forEach { tab ->
+                        val selected = tab == activeTab
+                        val label = localizedTabShortLabel(tab, s)
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) Color.White else Color.Transparent,
+                            shadowElevation = if (selected) 5.dp else 0.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { onSelectTab(tab) }
+                                .testTag(tab.testTag)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (selected) AbsColors.PurpleSoft else Color.White.copy(alpha = 0.14f)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        tab.icon,
+                                        contentDescription = label,
+                                        tint = if (selected) AbsColors.PurplePrimary else Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    label,
+                                    color = if (selected) AbsColors.PurpleDeep else Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (selected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(AbsColors.PurplePrimary)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
 
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = Color.White.copy(alpha = 0.16f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .clickable { onSwitchSpace() }
-                .testTag("absence_switch_space_btn")
-        ) {
-            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.SwapHoriz, contentDescription = "Changer d'espace", tint = Color.White)
-                Spacer(Modifier.width(10.dp))
-                Text("Changer d'espace", color = Color.White, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // FR / AR segmented toggle
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("FR" to "FR", "AR" to "عربي").forEach { (code, lbl) ->
+                            val active = (code == "AR") == isArabic
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (active) Color.White else Color.Transparent,
+                                shadowElevation = if (active) 2.dp else 0.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onToggleLanguage(code) }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = lbl,
+                                        color = if (active) AbsColors.PurpleDeep else Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Switch space button
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White.copy(alpha = 0.18f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSwitchSpace() }
+                        .testTag("absence_switch_space_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = s.switchSpace, tint = Color.White, modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(s.switchSpace, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                    }
+                }
             }
         }
     }
@@ -563,6 +912,7 @@ private fun AbsenceStudentsDirectory(
     students: List<StudentEntity>,
     onOpenStudent: (StudentEntity) -> Unit
 ) {
+    val x = LocalAbsenceExtraStrings.current
     var query by remember { mutableStateOf("") }
     val filtered = remember(students, query) {
         if (query.isBlank()) students
@@ -576,7 +926,7 @@ private fun AbsenceStudentsDirectory(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("Rechercher un élève, classe ou matricule...") },
+            placeholder = { Text(x.searchDirectoryPlaceholder) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = AbsColors.PurplePrimary) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(14.dp)
@@ -606,7 +956,7 @@ private fun AbsenceStudentsDirectory(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(stu.displayFullName, fontWeight = FontWeight.Bold, color = AbsColors.TextPrimary)
                             Text(
-                                text = "${stu.className} • ${if (stu.hasValidParentPhone) stu.normalizedParentPhone else "Tél. parent manquant"}",
+                                text = "${stu.className} • ${if (stu.hasValidParentPhone) stu.normalizedParentPhone else x.missingPhoneShort}",
                                 fontSize = 11.sp,
                                 color = AbsColors.TextSecondary
                             )

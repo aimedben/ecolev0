@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -263,41 +264,49 @@ fun Dish3DStagePlate(
     modifier: Modifier = Modifier,
     customPhotoUri: String? = null,
     selectionKey: Any = styleKey,
+    isAnimating: Boolean = true,
     onSwipeDayDelta: ((Int) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
-    val infiniteTransition = rememberInfiniteTransition(label = "dish3dInfinite")
 
-    val orbitPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "orbitPhase"
-    )
-
-    val steamPhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "steamPhase"
-    )
-
-    val haloPulse by infiniteTransition.animateFloat(
-        initialValue = 0.88f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "haloPulse"
-    )
+    val orbitPhase: Float
+    val steamPhase: Float
+    val haloPulse: Float
+    if (isAnimating) {
+        val infiniteTransition = rememberInfiniteTransition(label = "dish3dInfinite")
+        orbitPhase = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "orbitPhase"
+        ).value
+        steamPhase = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "steamPhase"
+        ).value
+        haloPulse = infiniteTransition.animateFloat(
+            initialValue = 0.88f,
+            targetValue = 1.08f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "haloPulse"
+        ).value
+    } else {
+        orbitPhase = 0f
+        steamPhase = 0f
+        haloPulse = 1f
+    }
 
     var spinTrigger by remember { mutableIntStateOf(0) }
     var dragYaw by remember { mutableFloatStateOf(0f) }
@@ -352,40 +361,46 @@ fun Dish3DStagePlate(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Ambient golden-cyan aura behind floating plate
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = (size.minDimension * 0.48f) * haloPulse
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        GoldAccent.copy(alpha = 0.28f),
-                        PrimaryViolet.copy(alpha = 0.16f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = radius
-                ),
-                radius = radius,
-                center = center
-            )
-
-            // Dynamic 3D ground shadow scaling inversely with levitation height
-            val shadowW = size.width * 0.66f * shadowScale
-            val shadowH = size.height * 0.12f * shadowScale
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.Black.copy(alpha = 0.48f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width / 2f, size.height * 0.90f),
-                    radius = shadowW * 0.55f
-                ),
-                topLeft = Offset((size.width - shadowW) / 2f, size.height * 0.84f),
-                size = Size(shadowW, shadowH)
-            )
-        }
+        // Ambient golden-cyan aura behind floating plate (scaled via graphicsLayer without reallocating brushes)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val baseRadius = size.minDimension * 0.48f
+                    val auraBrush = Brush.radialGradient(
+                        colors = listOf(
+                            GoldAccent.copy(alpha = 0.28f),
+                            PrimaryViolet.copy(alpha = 0.16f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = baseRadius
+                    )
+                    val shadowW = size.width * 0.66f
+                    val shadowH = size.height * 0.12f
+                    val shadowBrush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = 0.45f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width / 2f, size.height * 0.90f),
+                        radius = shadowW * 0.55f
+                    )
+                    onDrawBehind {
+                        drawCircle(
+                            brush = auraBrush,
+                            radius = baseRadius * haloPulse,
+                            center = center
+                        )
+                        drawOval(
+                            brush = shadowBrush,
+                            topLeft = Offset((size.width - shadowW * shadowScale) / 2f, size.height * 0.84f),
+                            size = Size(shadowW * shadowScale, shadowH * shadowScale)
+                        )
+                    }
+                }
+        )
 
         // Floating 3D-transformed dish medallion
         Box(

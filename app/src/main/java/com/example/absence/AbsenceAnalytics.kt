@@ -101,19 +101,21 @@ object AbsenceAnalytics {
     fun currentDateKey(calendar: Calendar = Calendar.getInstance()): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(calendar.time)
 
-    fun formatDateFrench(dateKey: String): String {
+    fun formatDateFrench(dateKey: String): String = formatDate(dateKey, Locale.FRANCE)
+
+    fun formatDate(dateKey: String, locale: Locale = Locale.FRANCE): String {
         return runCatching {
             val sdfIn = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            val sdfOut = SimpleDateFormat("dd/MM/yyyy", Locale.FRANCE)
+            val sdfOut = SimpleDateFormat("dd/MM/yyyy", locale)
             val date = sdfIn.parse(dateKey) ?: return dateKey
             sdfOut.format(date)
         }.getOrDefault(dateKey)
     }
 
-    fun shortDayLabel(dateKey: String): String {
+    fun shortDayLabel(dateKey: String, locale: Locale = Locale.FRANCE): String {
         return runCatching {
             val sdfIn = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            val sdfOut = SimpleDateFormat("EE dd", Locale.FRANCE)
+            val sdfOut = SimpleDateFormat("EE dd", locale)
             val date = sdfIn.parse(dateKey) ?: return dateKey.takeLast(5)
             sdfOut.format(date).replace(".", "")
         }.getOrDefault(dateKey.takeLast(5))
@@ -239,7 +241,8 @@ object AbsenceAnalytics {
     fun computeTrend(
         dateKeys: List<String>,
         records: List<AbsenceRecordEntity>,
-        lateRecords: List<LateRecordEntity>
+        lateRecords: List<LateRecordEntity>,
+        locale: Locale = Locale.FRANCE
     ): List<TrendDayPoint> {
         val byDate = records.groupBy { it.dateKey }
         val lateByDate = lateRecords.groupBy { it.dateKey }
@@ -255,7 +258,7 @@ object AbsenceAnalytics {
             val extraLate = lateByDate[dk].orEmpty().count { "${it.studentId}|${it.sessionId}" !in recordLateKeys }
             TrendDayPoint(
                 dateKey = dk,
-                shortLabel = shortDayLabel(dk),
+                shortLabel = shortDayLabel(dk, locale),
                 absentCount = absent,
                 lateCount = recs.count { it.status == AbsenceStatus.LATE } + extraLate,
                 presentCount = present,
@@ -403,7 +406,8 @@ object AbsenceAnalytics {
         records: List<AbsenceRecordEntity>,
         lateRecords: List<LateRecordEntity>,
         minAbsences: Int = 3,
-        minLates: Int = 3
+        minLates: Int = 3,
+        isArabic: Boolean = false
     ): List<AtRiskStudentItem> {
         val recsByStudent = records.groupBy { it.studentId }
         val latesByStudent = lateRecords.groupBy { it.studentId }
@@ -416,20 +420,30 @@ object AbsenceAnalytics {
             )
             val reasons = mutableListOf<String>()
             if (summary.absentCount >= minAbsences) {
-                reasons.add("${summary.absentCount} absences non justifiées")
+                reasons.add(
+                    if (isArabic) "${summary.absentCount} غيابات غير مبررة"
+                    else "${summary.absentCount} absences non justifiées"
+                )
             }
-            if (summary.lateCount >= minLates || latesByStudent[stu.id].orEmpty().size >= minLates) {
-                reasons.add("${maxOf(summary.lateCount, latesByStudent[stu.id].orEmpty().size)} retards")
+            val lateTotal = maxOf(summary.lateCount, latesByStudent[stu.id].orEmpty().size)
+            if (lateTotal >= minLates) {
+                reasons.add(
+                    if (isArabic) "$lateTotal تأخرات"
+                    else "$lateTotal retards"
+                )
             }
             if (summary.totalRecordedSessions >= 4 && summary.attendanceRatePercent < 80) {
-                reasons.add("Taux ${summary.attendanceRatePercent}%")
+                reasons.add(
+                    if (isArabic) "النسبة ${summary.attendanceRatePercent}%"
+                    else "Taux ${summary.attendanceRatePercent}%"
+                )
             }
             if (reasons.isNotEmpty()) {
                 flagged.add(
                     AtRiskStudentItem(
                         student = stu,
                         absenceCount = summary.absentCount,
-                        lateCount = maxOf(summary.lateCount, latesByStudent[stu.id].orEmpty().size),
+                        lateCount = lateTotal,
                         attendanceRatePercent = summary.attendanceRatePercent,
                         reason = reasons.joinToString(" • ")
                     )
@@ -454,19 +468,31 @@ object AbsenceAnalytics {
         className: String,
         dateKey: String,
         sessionLabel: String,
-        eventType: String
+        eventType: String,
+        isArabic: Boolean = false
     ): String {
-        val readableType = when (eventType) {
-            SmsEventType.SINGLE_SESSION -> "Absence (1 séance)"
-            SmsEventType.MULTI_SESSION -> "Absence (plusieurs séances)"
-            SmsEventType.FULL_DAY -> "Absence (journée complète)"
-            SmsEventType.LATE -> "Retard"
-            else -> eventType
+        val readableType = if (isArabic) {
+            when (eventType) {
+                SmsEventType.SINGLE_SESSION -> "غياب (حصة واحدة)"
+                SmsEventType.MULTI_SESSION -> "غياب (عدة حصص)"
+                SmsEventType.FULL_DAY -> "غياب (يوم كامل)"
+                SmsEventType.LATE -> "تأخر"
+                else -> eventType
+            }
+        } else {
+            when (eventType) {
+                SmsEventType.SINGLE_SESSION -> "Absence (1 séance)"
+                SmsEventType.MULTI_SESSION -> "Absence (plusieurs séances)"
+                SmsEventType.FULL_DAY -> "Absence (journée complète)"
+                SmsEventType.LATE -> "Retard"
+                else -> eventType
+            }
         }
+        val locale = if (isArabic) Locale("ar", "DZ") else Locale.FRANCE
         return templateBody
             .replace("{NOM_ELEVE}", studentName)
             .replace("{CLASSE}", className)
-            .replace("{DATE}", formatDateFrench(dateKey))
+            .replace("{DATE}", formatDate(dateKey, locale))
             .replace("{SEANCE}", sessionLabel)
             .replace("{TYPE_ABSENCE}", readableType)
     }

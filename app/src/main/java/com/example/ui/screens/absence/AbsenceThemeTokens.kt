@@ -14,18 +14,21 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -83,9 +86,43 @@ object AbsColors {
     val TextSecondary = Color(0xFF645D80)
 
     val HeaderGradient = Brush.horizontalGradient(listOf(PurpleDark, PurplePrimary, PurpleBright))
+    val OrangeTileGradient = Brush.verticalGradient(listOf(Color(0xFFFFB23F), Color(0xFFF27B08)))
+    val PurpleTileGradient = Brush.verticalGradient(listOf(Color(0xFF8C54FF), Color(0xFF5625D1)))
+    val RedTileGradient = Brush.verticalGradient(listOf(Color(0xFFFF6161), Color(0xFFE02B2B)))
+    val GreenTileGradient = Brush.verticalGradient(listOf(Color(0xFF34D058), Color(0xFF159B3E)))
     val CanteenCardGradient = Brush.verticalGradient(listOf(Color(0xFF2196F3), Color(0xFF1465D8)))
     val AbsencesCardGradient = Brush.verticalGradient(listOf(Color(0xFF8B47F6), Color(0xFF5C24D6)))
 }
+
+/**
+ * Dedicated Material 3 color scheme scoped to Espace Absences so default M3
+ * Buttons, Chips, Dialogs, and ProgressIndicators use Royal Purple instead of
+ * Espace Cantine's orange primary.
+ */
+val AbsPurpleLightColorScheme = lightColorScheme(
+    primary = AbsColors.PurplePrimary,
+    onPrimary = Color.White,
+    primaryContainer = AbsColors.PurpleSoft,
+    onPrimaryContainer = AbsColors.PurpleDeep,
+    secondary = AbsColors.BluePrimary,
+    onSecondary = Color.White,
+    secondaryContainer = AbsColors.BlueSoft,
+    onSecondaryContainer = AbsColors.BlueDark,
+    tertiary = AbsColors.TealSolid,
+    onTertiary = Color.White,
+    background = AbsColors.LavenderBg,
+    onBackground = AbsColors.TextPrimary,
+    surface = AbsColors.CardWhite,
+    onSurface = AbsColors.TextPrimary,
+    surfaceVariant = AbsColors.LavenderSurface,
+    onSurfaceVariant = AbsColors.TextSecondary,
+    outline = AbsColors.PurpleLight,
+    outlineVariant = AbsColors.LavenderBorder,
+    error = AbsColors.RedSolid,
+    onError = Color.White,
+    errorContainer = AbsColors.RedSoft,
+    onErrorContainer = AbsColors.RedDark
+)
 
 @Composable
 fun AbsTopBar(
@@ -94,52 +131,117 @@ fun AbsTopBar(
     rightIcon: ImageVector? = null,
     rightContentDescription: String? = null,
     rightTestTag: String = "abs_topbar_action",
+    rightBadgeCount: Int = 0,
     onRightClick: (() -> Unit)? = null,
     showStatusBarPadding: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val baseMod = modifier
-        .fillMaxWidth()
-        .background(AbsColors.HeaderGradient)
-        .let { if (showStatusBarPadding) it.statusBarsPadding() else it }
-
-    Row(
-        modifier = baseMod.padding(horizontal = 8.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+    val headerShape = androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(headerShape)
+            .background(AbsColors.HeaderGradient)
     ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("abs_topbar_back")) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Retour",
-                    tint = Color.White
-                )
+        // Subtle wavy translucent highlight ribbons matching the reference mockup header
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            val waveLeft = Path().apply {
+                moveTo(0f, h * 0.15f)
+                cubicTo(w * 0.25f, h * 0.90f, w * 0.48f, -h * 0.15f, w * 0.72f, h * 0.45f)
+                lineTo(w * 0.72f, 0f)
+                lineTo(0f, 0f)
+                close()
             }
-        } else {
-            Spacer(modifier = Modifier.size(48.dp))
+            drawPath(path = waveLeft, color = Color.White.copy(alpha = 0.08f))
+            val waveRight = Path().apply {
+                moveTo(w * 0.55f, h)
+                cubicTo(w * 0.72f, h * 0.25f, w * 0.88f, h * 0.65f, w, h * 0.12f)
+                lineTo(w, h)
+                close()
+            }
+            drawPath(path = waveRight, color = Color.White.copy(alpha = 0.10f))
         }
 
-        Text(
-            text = title,
-            color = Color.White,
-            fontSize = 19.sp,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
-        )
+        val rowMod = Modifier
+            .fillMaxWidth()
+            .let { if (showStatusBarPadding) it.statusBarsPadding() else it }
+            .padding(horizontal = 8.dp, vertical = 11.dp)
 
-        if (rightIcon != null && onRightClick != null) {
-            IconButton(onClick = onRightClick, modifier = Modifier.testTag(rightTestTag)) {
-                Icon(
-                    imageVector = rightIcon,
-                    contentDescription = rightContentDescription ?: title,
-                    tint = Color.White
-                )
+        Row(
+            modifier = rowMod,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            if (onBack != null) {
+                IconButton(onClick = onBack, modifier = Modifier.testTag("abs_topbar_back")) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Retour",
+                        tint = Color.White
+                    )
+                }
+            } else {
+                Spacer(modifier = Modifier.size(48.dp))
             }
-        } else {
-            Spacer(modifier = Modifier.size(48.dp))
+
+            Text(
+                text = title,
+                color = Color.White,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp)
+            )
+
+            if (rightIcon != null && onRightClick != null) {
+                IconButton(
+                    onClick = onRightClick,
+                    modifier = Modifier.testTag(rightTestTag)
+                ) {
+                    Box(modifier = Modifier.size(42.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .align(Alignment.Center)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.20f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = rightIcon,
+                                contentDescription = rightContentDescription ?: title,
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        if (rightBadgeCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(AbsColors.RedSolid),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (rightBadgeCount > 9) "9+" else "$rightBadgeCount",
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier.size(48.dp))
+            }
         }
     }
 }
@@ -161,30 +263,6 @@ fun AbsPurpleWaveBackdrop(modifier: Modifier = Modifier) {
             radius = w * 0.45f,
             center = Offset(w * 0.9f, h * 0.06f)
         )
-
-        // Bottom layered lavender wave
-        val backWave = Path().apply {
-            moveTo(0f, h * 0.88f)
-            cubicTo(w * 0.30f, h * 0.80f, w * 0.65f, h * 0.94f, w, h * 0.83f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-        drawPath(path = backWave, color = AbsColors.PurpleSoft.copy(alpha = 0.9f))
-
-        // Subtle school silhouette centered near bottom
-        val baseX = w * 0.5f
-        val baseY = h * 0.97f
-        val schoolColor = AbsColors.PurpleLight.copy(alpha = 0.25f)
-        drawRect(color = schoolColor, topLeft = Offset(baseX - 90.dp.toPx(), baseY - 38.dp.toPx()), size = Size(180.dp.toPx(), 38.dp.toPx()))
-        drawRect(color = schoolColor, topLeft = Offset(baseX - 36.dp.toPx(), baseY - 56.dp.toPx()), size = Size(72.dp.toPx(), 56.dp.toPx()))
-        val roof = Path().apply {
-            moveTo(baseX - 42.dp.toPx(), baseY - 56.dp.toPx())
-            lineTo(baseX, baseY - 78.dp.toPx())
-            lineTo(baseX + 42.dp.toPx(), baseY - 56.dp.toPx())
-            close()
-        }
-        drawPath(path = roof, color = schoolColor)
     }
 }
 

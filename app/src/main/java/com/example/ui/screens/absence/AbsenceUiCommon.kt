@@ -68,27 +68,27 @@ data class StatusColors(
     val label: String
 )
 
-fun callStateColors(state: String): StatusColors = when (state) {
-    CallState.COMPLETED -> StatusColors(AbsColors.GreenDark, AbsColors.GreenSoft, AbsColors.GreenSolid, "Appel validé")
-    CallState.IN_PROGRESS -> StatusColors(AbsColors.OrangeDark, AbsColors.OrangeSoft, AbsColors.OrangeSolid, "En cours")
-    CallState.OVERDUE -> StatusColors(AbsColors.RedDark, AbsColors.RedSoft, AbsColors.RedSolid, "Non fait")
-    else -> StatusColors(AbsColors.GrayDark, AbsColors.GraySoft, AbsColors.GraySolid, "Non commencé")
+fun callStateColors(state: String, s: AbsenceStrings = FrenchAbsenceStrings): StatusColors = when (state) {
+    CallState.COMPLETED -> StatusColors(AbsColors.GreenDark, AbsColors.GreenSoft, AbsColors.GreenSolid, s.statusCallCompleted)
+    CallState.IN_PROGRESS -> StatusColors(AbsColors.OrangeDark, AbsColors.OrangeSoft, AbsColors.OrangeSolid, s.statusCallInProgress)
+    CallState.OVERDUE -> StatusColors(AbsColors.RedDark, AbsColors.RedSoft, AbsColors.RedSolid, s.statusCallOverdue)
+    else -> StatusColors(AbsColors.GrayDark, AbsColors.GraySoft, AbsColors.GraySolid, s.statusCallNotStarted)
 }
 
-fun absenceStatusColors(status: String): StatusColors = when (status) {
-    AbsenceStatus.PRESENT -> StatusColors(AbsColors.GreenDark, AbsColors.GreenSoft, AbsColors.GreenSolid, "Présent")
-    AbsenceStatus.ABSENT -> StatusColors(AbsColors.RedDark, AbsColors.RedSoft, AbsColors.RedSolid, "Absent")
-    AbsenceStatus.LATE -> StatusColors(AbsColors.OrangeDark, AbsColors.OrangeSoft, AbsColors.OrangeSolid, "Retard")
-    AbsenceStatus.JUSTIFIED -> StatusColors(AbsColors.BlueDark, AbsColors.BlueSoft, AbsColors.BluePrimary, "Justifié")
-    else -> StatusColors(AbsColors.GrayDark, AbsColors.GraySoft, AbsColors.GraySolid, "Non renseigné")
+fun absenceStatusColors(status: String, s: AbsenceStrings = FrenchAbsenceStrings): StatusColors = when (status) {
+    AbsenceStatus.PRESENT -> StatusColors(AbsColors.GreenDark, AbsColors.GreenSoft, AbsColors.GreenSolid, s.statusPresent)
+    AbsenceStatus.ABSENT -> StatusColors(AbsColors.RedDark, AbsColors.RedSoft, AbsColors.RedSolid, s.statusAbsent)
+    AbsenceStatus.LATE -> StatusColors(AbsColors.OrangeDark, AbsColors.OrangeSoft, AbsColors.OrangeSolid, s.statusLate)
+    AbsenceStatus.JUSTIFIED -> StatusColors(AbsColors.BlueDark, AbsColors.BlueSoft, AbsColors.BluePrimary, s.statusJustified)
+    else -> StatusColors(AbsColors.GrayDark, AbsColors.GraySoft, AbsColors.GraySolid, s.statusUnspecified)
 }
 
-fun smsStatusColors(status: String): StatusColors = when (status) {
-    SmsStatus.SENT -> StatusColors(AbsColors.GreenDark, AbsColors.GreenSoft, AbsColors.GreenSolid, "Envoyé")
-    SmsStatus.SCHEDULED -> StatusColors(AbsColors.BlueDark, AbsColors.BlueSoft, AbsColors.BluePrimary, "Programmé")
-    SmsStatus.PENDING -> StatusColors(AbsColors.PurpleDark, AbsColors.PurpleSoft, AbsColors.PurplePrimary, "En attente")
-    SmsStatus.FAILED -> StatusColors(AbsColors.RedDark, AbsColors.RedSoft, AbsColors.RedSolid, "Échoué")
-    else -> StatusColors(AbsColors.GrayDark, AbsColors.GraySoft, AbsColors.GraySolid, "Annulé")
+fun smsStatusColors(status: String, s: AbsenceStrings = FrenchAbsenceStrings): StatusColors = when (status) {
+    SmsStatus.SENT -> StatusColors(AbsColors.GreenDark, AbsColors.GreenSoft, AbsColors.GreenSolid, s.smsStatusSent)
+    SmsStatus.SCHEDULED -> StatusColors(AbsColors.BlueDark, AbsColors.BlueSoft, AbsColors.BluePrimary, s.smsStatusScheduled)
+    SmsStatus.PENDING -> StatusColors(AbsColors.PurpleDark, AbsColors.PurpleSoft, AbsColors.PurplePrimary, s.smsStatusPending)
+    SmsStatus.FAILED -> StatusColors(AbsColors.RedDark, AbsColors.RedSoft, AbsColors.RedSolid, s.smsStatusFailed)
+    else -> StatusColors(AbsColors.GrayDark, AbsColors.GraySoft, AbsColors.GraySolid, s.smsStatusCancelled)
 }
 
 @Composable
@@ -129,15 +129,16 @@ fun StatusPillBadge(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CallStateLegendBar(modifier: Modifier = Modifier) {
+    val s = LocalAbsenceStrings.current
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        StatusPillBadge(callStateColors(CallState.COMPLETED))
-        StatusPillBadge(callStateColors(CallState.IN_PROGRESS))
-        StatusPillBadge(callStateColors(CallState.OVERDUE))
-        StatusPillBadge(callStateColors(CallState.NOT_STARTED))
+        StatusPillBadge(callStateColors(CallState.COMPLETED, s))
+        StatusPillBadge(callStateColors(CallState.IN_PROGRESS, s))
+        StatusPillBadge(callStateColors(CallState.OVERDUE, s))
+        StatusPillBadge(callStateColors(CallState.NOT_STARTED, s))
     }
 }
 
@@ -149,34 +150,45 @@ fun DateStepperCard(
     onToday: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAbsenceStrings.current
+    val x = LocalAbsenceExtraStrings.current
     Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = AbsColors.LavenderSurface,
+        shape = RoundedCornerShape(22.dp),
+        color = AbsColors.CardWhite,
         border = BorderStroke(1.dp, AbsColors.LavenderBorder),
+        shadowElevation = 3.dp,
         modifier = modifier
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             IconButton(onClick = onPreviousDay) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Jour précédent", tint = AbsColors.PurpleDark)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.prevDay, tint = AbsColors.PurpleDark)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.CalendarToday,
-                    contentDescription = null,
-                    tint = AbsColors.PurplePrimary,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(AbsColors.PurpleSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarToday,
+                        contentDescription = null,
+                        tint = AbsColors.PurplePrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
                 Text(
-                    text = AbsenceAnalytics.formatDateFrench(dateKey),
+                    text = s.formatDateKey(dateKey),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = AbsColors.TextPrimary
@@ -184,21 +196,21 @@ fun DateStepperCard(
                 if (dateKey != AbsenceAnalytics.currentDateKey()) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = AbsColors.PurplePrimary.copy(alpha = 0.14f),
+                        color = AbsColors.PurpleSoft,
                         onClick = onToday
                     ) {
                         Text(
-                            text = "Auj.",
+                            text = x.todayShort,
                             color = AbsColors.PurplePrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                         )
                     }
                 }
             }
             IconButton(onClick = onNextDay) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Jour suivant", tint = AbsColors.PurpleDark)
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = s.nextDay, tint = AbsColors.PurpleDark)
             }
         }
     }
@@ -341,27 +353,72 @@ fun DonutBreakdownChart(
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(18.dp)
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = AbsColors.LavenderBg.copy(alpha = 0.65f),
+            border = BorderStroke(1.dp, AbsColors.LavenderBorder.copy(alpha = 0.7f)),
+            modifier = Modifier.weight(1f)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                slices.forEach { (label, value, color) ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(color)
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AbsColors.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = "$value",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (value > 0) color else AbsColors.TextPrimary
+                        )
+                    }
+                }
+            }
+        }
         Box(
-            modifier = Modifier.size(116.dp),
+            modifier = Modifier.size(108.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.size(116.dp)) {
-                val strokeWidth = 18.dp.toPx()
+            Canvas(modifier = Modifier.size(108.dp)) {
+                val strokeWidth = 13.dp.toPx()
                 val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
                 val topLeft = Offset(strokeWidth / 2f, strokeWidth / 2f)
-                if (slices.all { it.second == 0 }) {
-                    drawArc(
-                        color = NeutralGrayBgSoft,
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(strokeWidth)
-                    )
-                } else {
+                drawArc(
+                    color = Color(0xFFF4EAE6),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(strokeWidth)
+                )
+                if (!slices.all { it.second == 0 }) {
                     var start = -90f
                     slices.forEach { (_, value, color) ->
                         if (value > 0) {
@@ -373,7 +430,7 @@ fun DonutBreakdownChart(
                                 useCenter = false,
                                 topLeft = topLeft,
                                 size = arcSize,
-                                style = Stroke(strokeWidth, cap = StrokeCap.Butt)
+                                style = Stroke(strokeWidth, cap = StrokeCap.Round)
                             )
                             start += sweep
                         }
@@ -381,32 +438,18 @@ fun DonutBreakdownChart(
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(centerValue, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
-                Text(centerLabel, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            slices.forEach { (label, value, color) ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(color))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(label, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    Text(
-                        text = "$value",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = color
-                    )
-                }
+                Text(
+                    text = centerValue,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 19.sp,
+                    color = AbsColors.TextPrimary
+                )
+                Text(
+                    text = centerLabel,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AbsColors.TextSecondary
+                )
             }
         }
     }

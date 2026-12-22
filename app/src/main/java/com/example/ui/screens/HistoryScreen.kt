@@ -140,37 +140,34 @@ fun HistoryScreen(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            if (isPhone) {
-                CanteenWaveHeader(
-                    title = strings.historyTitle,
-                    subtitle = displayDate,
-                    icon = Icons.Rounded.History,
-                    applyStatusBarPadding = true,
-                    onIconClick = onOpenMenu,
-                    iconContentDescription = if (onOpenMenu != null) strings.mainMenuDesc else strings.historyTitle,
-                    trailingActions = {
-                        CanteenHeaderActionButton(
-                            icon = Icons.Outlined.FileDownload,
-                            contentDescription = strings.csvButton,
-                            onClick = { onExportCsv(summary.dateKey) }
-                        )
-                        CanteenHeaderActionButton(
-                            icon = Icons.Rounded.CalendarMonth,
-                            contentDescription = strings.pickDateDesc,
-                            onClick = { showDatePicker = true },
-                            testTag = "history_date_picker_button"
-                        )
-                    }
-                )
-            }
+            CanteenWaveHeader(
+                title = strings.historyTitle,
+                subtitle = displayDate,
+                icon = Icons.Rounded.History,
+                applyStatusBarPadding = true,
+                onIconClick = if (isPhone) onOpenMenu else null,
+                iconContentDescription = if (isPhone && onOpenMenu != null) strings.mainMenuDesc else strings.historyTitle,
+                trailingActions = {
+                    CanteenHeaderActionButton(
+                        icon = Icons.Outlined.FileDownload,
+                        contentDescription = strings.csvButton,
+                        onClick = { onExportCsv(summary.dateKey) }
+                    )
+                    CanteenHeaderActionButton(
+                        icon = Icons.Rounded.CalendarMonth,
+                        contentDescription = strings.pickDateDesc,
+                        onClick = { showDatePicker = true },
+                        testTag = "history_date_picker_button"
+                    )
+                }
+            )
 
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(if (isPhone) Modifier else Modifier.statusBarsPadding())
                     .padding(horizontal = hPad)
-                    .padding(top = if (isPhone) 4.dp else vPad, bottom = if (isPhone) 0.dp else vPad),
+                    .padding(top = if (isPhone) 4.dp else 8.dp, bottom = if (isPhone) 0.dp else vPad),
                 verticalArrangement = Arrangement.spacedBy(if (isPhone) 12.dp else 14.dp)
             ) {
             if (isPhone) {
@@ -178,7 +175,8 @@ fun HistoryScreen(
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = CanteenSoftColors.CardWhite,
-                    shadowElevation = 5.dp,
+                    border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft),
+                    shadowElevation = 1.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(50))
@@ -221,68 +219,155 @@ fun HistoryScreen(
                         }
                     }
                 }
-            } else {
-                // TABLET HEADER: Exact prototype layout
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            }
+
+            val isWideTablet = this@BoxWithConstraints.maxWidth >= 840.dp
+            val tableContent: @Composable (Modifier) -> Unit = { tableModifier ->
+                Surface(
+                    modifier = tableModifier,
+                    shape = RoundedCornerShape(24.dp),
+                    color = CanteenSoftColors.CardWhite,
+                    border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft),
+                    shadowElevation = 1.dp
                 ) {
-                    Text(
-                        text = strings.historyTitle,
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { onExportCsv(summary.dateKey) },
-                            shape = RoundedCornerShape(14.dp)
-                        ) {
-                            Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.csvButton)
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 3.dp,
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .testTag("history_date_picker_button")
-                                .clickable { showDatePicker = true }
+                                .fillMaxWidth()
+                                .background(CanteenSoftColors.PeachSoft.copy(alpha = 0.55f))
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Text(
+                                strings.tableHeaderTime,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = CanteenSoftColors.TextSecondary,
+                                modifier = Modifier.width(74.dp)
+                            )
+                            Text(
+                                strings.tableHeaderStudent,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = CanteenSoftColors.TextSecondary,
+                                modifier = Modifier.weight(1.7f)
+                            )
+                            Text(
+                                strings.tableHeaderClass,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = CanteenSoftColors.TextSecondary,
+                                modifier = Modifier.weight(0.75f)
+                            )
+                            Text(
+                                strings.tableHeaderStatus,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = CanteenSoftColors.TextSecondary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        HorizontalDivider(color = CanteenSoftColors.PeachSoft)
+
+                        if (filteredRows.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = displayDate,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    text = strings.noMatchingAttendance,
+                                    color = CanteenSoftColors.TextSecondary
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Icon(
-                                    imageVector = Icons.Outlined.CalendarToday,
-                                    contentDescription = strings.pickDateDesc,
-                                    tint = PrimaryViolet,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            }
+                        } else {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(filteredRows, key = { it.student.id }) { row ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = row.timeFormatted ?: "—",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = CanteenSoftColors.TextPrimary,
+                                            modifier = Modifier.width(74.dp)
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .weight(1.7f)
+                                                .padding(end = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            StudentAvatar(
+                                                student = row.student,
+                                                size = 40.dp,
+                                                modifier = Modifier.testTag("history_student_avatar_${row.student.id}")
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = row.student.fullName,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = CanteenSoftColors.TextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (row.method != null) {
+                                                    Text(
+                                                        text = when (row.method) {
+                                                            "QR_BADGE" -> strings.methodQrBadge
+                                                            "MANUEL" -> strings.methodManual
+                                                            else -> strings.methodFacial
+                                                        },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = CanteenSoftColors.TextSecondary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = row.student.className,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = CanteenSoftColors.TextPrimary,
+                                            modifier = Modifier.weight(0.75f)
+                                        )
+                                        Box(
+                                            modifier = Modifier.weight(1f),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            HistoryStatusTogglePill(
+                                                isPresent = row.isPresent,
+                                                testTag = "history_toggle_status_${row.student.id}",
+                                                onClick = { onToggleAttendance(row, !row.isPresent) }
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider(color = CanteenSoftColors.ChartGrid)
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 3 Summary Cards
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val isWide = maxWidth >= 480.dp
-                val isVeryNarrow = maxWidth < 320.dp
-                if (isWide) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+            if (isWideTablet) {
+                // WIDE TABLET: Two-column Soft UI panel (summary & filters | attendance table)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(0.34f)
+                            .fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         HistorySummaryCard(
                             value = "${summary.presentCount}",
@@ -290,33 +375,6 @@ fun HistoryScreen(
                             bgColor = AcceptedGreenBgSoft,
                             accentColor = AcceptedGreenMid,
                             isPersonIcon = false,
-                            modifier = Modifier.weight(1f)
-                        )
-                        HistorySummaryCard(
-                            value = "${summary.absentCount}",
-                            label = strings.absentPlural,
-                            bgColor = WarningOrangeBgSoft,
-                            accentColor = WarningOrangeMid,
-                            isPersonIcon = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        HistorySummaryCard(
-                            value = "${summary.attendanceRatePercent}%",
-                            label = strings.attendanceRateLabel,
-                            bgColor = KpiPurpleBg,
-                            accentColor = PrimaryViolet,
-                            isPersonIcon = false,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                } else if (isVeryNarrow) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HistorySummaryCard(
-                            value = "${summary.presentCount}",
-                            label = strings.presentPlural,
-                            bgColor = AcceptedGreenBgSoft,
-                            accentColor = AcceptedGreenMid,
-                            isPersonIcon = false,
                             modifier = Modifier.fillMaxWidth()
                         )
                         HistorySummaryCard(
@@ -335,12 +393,116 @@ fun HistoryScreen(
                             isPersonIcon = false,
                             modifier = Modifier.fillMaxWidth()
                         )
+
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = CanteenSoftColors.CardWhite,
+                            border = BorderStroke(1.dp, CanteenSoftColors.PeachSoft),
+                            shadowElevation = 1.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = { Text(strings.searchShortPlaceholder) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Outlined.Search,
+                                            contentDescription = null,
+                                            tint = CanteenSoftColors.OrangePrimary
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        if (searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { searchQuery = "" }) {
+                                                Icon(Icons.Rounded.Close, contentDescription = strings.closeDesc)
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(50),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.55f),
+                                        unfocusedBorderColor = CanteenSoftColors.PeachSoft,
+                                        focusedContainerColor = CanteenSoftColors.BackgroundCream,
+                                        unfocusedContainerColor = CanteenSoftColors.BackgroundCream
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    val wideFilters = listOf(
+                                        "TOUS" to "${strings.filterAll} (${summary.rows.size})",
+                                        "PRESENTS" to "${strings.presentPlural} (${summary.presentCount})",
+                                        "ABSENTS" to "${strings.absentPlural} (${summary.absentCount})"
+                                    )
+                                    wideFilters.forEach { (key, label) ->
+                                        val isSelected = statusFilter == key
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { statusFilter = key },
+                                            shape = RoundedCornerShape(50),
+                                            leadingIcon = if (isSelected) {
+                                                {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            } else null,
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = CanteenSoftColors.OrangePrimary,
+                                                selectedLabelColor = Color.White,
+                                                selectedLeadingIconColor = Color.White,
+                                                containerColor = CanteenSoftColors.CardWhite,
+                                                labelColor = CanteenSoftColors.TextPrimary
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = isSelected,
+                                                borderColor = CanteenSoftColors.PeachSoft,
+                                                selectedBorderColor = CanteenSoftColors.OrangePrimary,
+                                                borderWidth = 1.dp,
+                                                selectedBorderWidth = 1.dp
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                    tableContent(
+                        Modifier
+                            .weight(0.66f)
+                            .fillMaxSize()
+                    )
+                }
+            } else {
+                // 3 Summary Cards
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val isWide = maxWidth >= 480.dp
+                    val isVeryNarrow = maxWidth < 320.dp
+                    if (isWide) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             HistorySummaryCard(
                                 value = "${summary.presentCount}",
@@ -358,70 +520,179 @@ fun HistoryScreen(
                                 isPersonIcon = true,
                                 modifier = Modifier.weight(1f)
                             )
+                            HistorySummaryCard(
+                                value = "${summary.attendanceRatePercent}%",
+                                label = strings.attendanceRateLabel,
+                                bgColor = KpiPurpleBg,
+                                accentColor = PrimaryViolet,
+                                isPersonIcon = false,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        HistorySummaryCard(
-                            value = "${summary.attendanceRatePercent}%",
-                            label = strings.attendanceRateLabel,
-                            bgColor = KpiPurpleBg,
-                            accentColor = PrimaryViolet,
-                            isPersonIcon = false,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                    } else if (isVeryNarrow) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            HistorySummaryCard(
+                                value = "${summary.presentCount}",
+                                label = strings.presentPlural,
+                                bgColor = AcceptedGreenBgSoft,
+                                accentColor = AcceptedGreenMid,
+                                isPersonIcon = false,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            HistorySummaryCard(
+                                value = "${summary.absentCount}",
+                                label = strings.absentPlural,
+                                bgColor = WarningOrangeBgSoft,
+                                accentColor = WarningOrangeMid,
+                                isPersonIcon = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            HistorySummaryCard(
+                                value = "${summary.attendanceRatePercent}%",
+                                label = strings.attendanceRateLabel,
+                                bgColor = KpiPurpleBg,
+                                accentColor = PrimaryViolet,
+                                isPersonIcon = false,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                HistorySummaryCard(
+                                    value = "${summary.presentCount}",
+                                    label = strings.presentPlural,
+                                    bgColor = AcceptedGreenBgSoft,
+                                    accentColor = AcceptedGreenMid,
+                                    isPersonIcon = false,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                HistorySummaryCard(
+                                    value = "${summary.absentCount}",
+                                    label = strings.absentPlural,
+                                    bgColor = WarningOrangeBgSoft,
+                                    accentColor = WarningOrangeMid,
+                                    isPersonIcon = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            HistorySummaryCard(
+                                value = "${summary.attendanceRatePercent}%",
+                                label = strings.attendanceRateLabel,
+                                bgColor = KpiPurpleBg,
+                                accentColor = PrimaryViolet,
+                                isPersonIcon = false,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
-            }
 
-            // Filters + Search
-            if (isPhone) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = CanteenSoftColors.CardWhite,
-                        shadowElevation = 4.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text(strings.searchHistoryPlaceholder) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.Search,
-                                    contentDescription = null,
-                                    tint = CanteenSoftColors.OrangePrimary
-                                )
-                            },
-                            trailingIcon = {
-                                if (searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { searchQuery = "" }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = strings.closeDesc)
-                                    }
-                                }
-                            },
-                            singleLine = true,
+                // Filters + Search
+                if (isPhone) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
                             shape = RoundedCornerShape(50),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.55f),
-                                unfocusedBorderColor = CanteenSoftColors.PeachSoft,
-                                focusedContainerColor = CanteenSoftColors.CardWhite,
-                                unfocusedContainerColor = CanteenSoftColors.CardWhite
-                            ),
+                            color = CanteenSoftColors.CardWhite,
+                            shadowElevation = 1.dp,
                             modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = { Text(strings.searchHistoryPlaceholder) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Search,
+                                        contentDescription = null,
+                                        tint = CanteenSoftColors.OrangePrimary
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (searchQuery.isNotEmpty()) {
+                                        IconButton(onClick = { searchQuery = "" }) {
+                                            Icon(Icons.Rounded.Close, contentDescription = strings.closeDesc)
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(50),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.55f),
+                                    unfocusedBorderColor = CanteenSoftColors.PeachSoft,
+                                    focusedContainerColor = CanteenSoftColors.CardWhite,
+                                    unfocusedContainerColor = CanteenSoftColors.CardWhite
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
 
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val phoneFilters = listOf(
+                                "TOUS" to "${strings.filterAll} (${summary.rows.size})",
+                                "PRESENTS" to "${strings.presentPlural} (${summary.presentCount})",
+                                "ABSENTS" to "${strings.absentPlural} (${summary.absentCount})"
+                            )
+                            phoneFilters.forEach { (key, label) ->
+                                val isSelected = statusFilter == key
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { statusFilter = key },
+                                    shape = RoundedCornerShape(50),
+                                    leadingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = CanteenSoftColors.OrangePrimary,
+                                        selectedLabelColor = Color.White,
+                                        selectedLeadingIconColor = Color.White,
+                                        containerColor = CanteenSoftColors.CardWhite,
+                                        labelColor = CanteenSoftColors.TextPrimary
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = isSelected,
+                                        borderColor = CanteenSoftColors.PeachSoft,
+                                        selectedBorderColor = CanteenSoftColors.OrangePrimary,
+                                        borderWidth = 1.dp,
+                                        selectedBorderWidth = 1.dp
+                                    )
+                                )
+                            }
+                        }
+                    }
+                } else {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val phoneFilters = listOf(
-                            "TOUS" to "${strings.filterAll} (${summary.rows.size})",
-                            "PRESENTS" to "${strings.presentPlural} (${summary.presentCount})",
-                            "ABSENTS" to "${strings.absentPlural} (${summary.absentCount})"
+                        val tabletFilters = listOf(
+                            "TOUS" to strings.filterAll,
+                            "PRESENTS" to strings.presentPlural,
+                            "ABSENTS" to strings.absentPlural
                         )
-                        phoneFilters.forEach { (key, label) ->
+                        tabletFilters.forEach { (key, label) ->
                             val isSelected = statusFilter == key
                             FilterChip(
                                 selected = isSelected,
@@ -459,230 +730,74 @@ fun HistoryScreen(
                                 )
                             )
                         }
-                    }
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val tabletFilters = listOf(
-                        "TOUS" to strings.filterAll,
-                        "PRESENTS" to strings.presentPlural,
-                        "ABSENTS" to strings.absentPlural
-                    )
-                    tabletFilters.forEach { (key, label) ->
-                        val isSelected = statusFilter == key
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { statusFilter = key },
-                            shape = RoundedCornerShape(50),
-                            leadingIcon = if (isSelected) {
-                                {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            } else null,
-                            label = {
-                                Text(
-                                    text = label,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        Spacer(modifier = Modifier.width(6.dp))
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text(strings.searchShortPlaceholder) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Outlined.Search,
+                                    contentDescription = null,
+                                    tint = CanteenSoftColors.OrangePrimary
                                 )
                             },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = CanteenSoftColors.OrangePrimary,
-                                selectedLabelColor = Color.White,
-                                selectedLeadingIconColor = Color.White,
-                                containerColor = CanteenSoftColors.CardWhite,
-                                labelColor = CanteenSoftColors.TextPrimary
+                            singleLine = true,
+                            shape = RoundedCornerShape(50),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.55f),
+                                unfocusedBorderColor = CanteenSoftColors.PeachSoft,
+                                focusedContainerColor = CanteenSoftColors.CardWhite,
+                                unfocusedContainerColor = CanteenSoftColors.CardWhite
                             ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = CanteenSoftColors.PeachSoft,
-                                selectedBorderColor = CanteenSoftColors.OrangePrimary,
-                                borderWidth = 1.dp,
-                                selectedBorderWidth = 1.dp
-                            )
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text(strings.searchShortPlaceholder) },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Outlined.Search,
-                                contentDescription = null,
-                                tint = CanteenSoftColors.OrangePrimary
-                            )
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(50),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CanteenSoftColors.OrangePrimary.copy(alpha = 0.55f),
-                            unfocusedBorderColor = CanteenSoftColors.PeachSoft,
-                            focusedContainerColor = CanteenSoftColors.CardWhite,
-                            unfocusedContainerColor = CanteenSoftColors.CardWhite
-                        ),
-                        modifier = Modifier.weight(1f)
-                    )
                 }
-            }
 
-            if (isPhone) {
-                // MOBILE CARDS LIST
-                if (filteredRows.isEmpty()) {
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 4.dp
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = strings.noMatchingAttendance,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        contentPadding = PaddingValues(bottom = if (isPhone) 104.dp else 16.dp)
-                    ) {
-                        items(filteredRows, key = { it.student.id }) { row ->
-                            MobileHistoryCard(
-                                row = row,
-                                onToggleStatus = { onToggleAttendance(row, !row.isPresent) }
-                            )
-                        }
-                    }
-                }
-            } else {
-                // TABLET TABLE: Preserves the validated 4-column prototype
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 5.dp
-                ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Row(
+                if (isPhone) {
+                    // MOBILE CARDS LIST
+                    if (filteredRows.isEmpty()) {
+                        Surface(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            shape = RoundedCornerShape(22.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            shadowElevation = 4.dp
                         ) {
-                            Text(
-                                strings.tableHeaderTime,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(74.dp)
-                            )
-                            Text(
-                                strings.tableHeaderStudent,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1.7f)
-                            )
-                            Text(
-                                strings.tableHeaderClass,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(0.75f)
-                            )
-                            Text(
-                                strings.tableHeaderStatus,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = strings.noMatchingAttendance,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                        HorizontalDivider(color = SubtleBorder)
-
-                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(bottom = 104.dp)
+                        ) {
                             items(filteredRows, key = { it.student.id }) { row ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = row.timeFormatted ?: "—",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.width(74.dp)
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1.7f)
-                                            .padding(end = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        StudentAvatar(
-                                            student = row.student,
-                                            size = 40.dp,
-                                            modifier = Modifier.testTag("history_student_avatar_${row.student.id}")
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = row.student.fullName,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (row.method != null) {
-                                                Text(
-                                                    text = when (row.method) {
-                                                        "QR_BADGE" -> strings.methodQrBadge
-                                                        "MANUEL" -> strings.methodManual
-                                                        else -> strings.methodFacial
-                                                    },
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Text(
-                                        text = row.student.className,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        modifier = Modifier.weight(0.75f)
-                                    )
-                                    Box(
-                                        modifier = Modifier.weight(1f),
-                                        contentAlignment = Alignment.CenterStart
-                                    ) {
-                                        HistoryStatusTogglePill(
-                                            isPresent = row.isPresent,
-                                            testTag = "history_toggle_status_${row.student.id}",
-                                            onClick = { onToggleAttendance(row, !row.isPresent) }
-                                        )
-                                    }
-                                }
-                                HorizontalDivider(color = SubtleBorder.copy(alpha = 0.5f))
+                                MobileHistoryCard(
+                                    row = row,
+                                    onToggleStatus = { onToggleAttendance(row, !row.isPresent) }
+                                )
                             }
                         }
                     }
+                } else {
+                    tableContent(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
                 }
             }
         }
